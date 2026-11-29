@@ -2,6 +2,7 @@ using Lipad;
 using Lipad.Services;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.AspNetCore.Components.Authorization;
 using Supabase;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -27,7 +28,19 @@ builder.Services.AddScoped<Client>(sp =>
 
     return new Client(supabaseUrl, supabaseKey, options);
 });
+builder.Services.AddAuthorizationCore();
+builder.Services.AddScoped<SupabaseAuthStateProvider>();
+builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
+    sp.GetRequiredService<SupabaseAuthStateProvider>());
 
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<FlightRouteCatalog>();
+builder.Services.AddScoped<FlightService>();
+builder.Services.AddScoped<BoardingPassService>();
+builder.Services.AddScoped<FlightRealtimeService>();
+builder.Services.AddScoped<WhiteboardService>();
+builder.Services.AddScoped<DistractionService>();
+builder.Services.AddScoped<AmbientAudioService>();
 var host = builder.Build();
 
 // Initialize Supabase (restores saved session & connects Realtime WebSocket)

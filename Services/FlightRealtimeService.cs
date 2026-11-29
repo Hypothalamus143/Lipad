@@ -3,7 +3,6 @@ using Lipad.Models.Realtime;
 using Supabase.Realtime;
 using Supabase.Realtime.Interfaces;
 using Supabase.Realtime.PostgresChanges;
-using static Supabase.Realtime.Constants;
 using static Supabase.Realtime.PostgresChanges.PostgresChangesOptions;
 
 namespace Lipad.Services;
@@ -30,32 +29,45 @@ public class FlightRealtimeService : IAsyncDisposable
 
     public async Task JoinRoomAsync(Guid flightId, PassengerPresenceState myInitialPresence)
     {
-        await LeaveRoomAsync();
+        LeaveRoom();
 
         _channel = _supabase.Realtime.Channel($"flight-{flightId}");
 
-        // 1. Postgres Changes (Flights, Passengers, Chat)
-        _channel.Register(new PostgresChangesOptions("public", "flights", ListenType.Updates, $"id=eq.{flightId}"));
-        _channel.Register(new PostgresChangesOptions("public", "flight_passengers", ListenType.All, $"flight_id=eq.{flightId}"));
-        _channel.Register(new PostgresChangesOptions("public", "flight_messages", ListenType.Inserts, $"flight_id=eq.{flightId}"));
-
-        _channel.AddPostgresChangeHandler(ListenType.All, (_, change) =>
+        // 1. Postgres Changes (one-call OnPostgresChange per table)
+        _channel.OnPostgresChange((_, change) =>
         {
-            if (change.Payload?.Data?.Table == "flights")
-            {
-                var updated = change.Model<Flight>();
-                if (updated != null) OnFlightUpdated?.Invoke(updated);
-            }
-            else if (change.Payload?.Data?.Table == "flight_passengers")
-            {
-                var passenger = change.Model<FlightPassenger>();
-                if (passenger != null) OnPassengerChanged?.Invoke(passenger);
-            }
-            else if (change.Payload?.Data?.Table == "flight_messages")
-            {
-                var message = change.Model<FlightMessage>();
-                if (message != null) OnMessageInserted?.Invoke(message);
-            }
+            var updated = change.Model<Flight>();
+            if (updated != null && updated.Id == flightId)
+                OnFlightUpdated?.Invoke(updated);
+        }, ListenType.Updates, new PostgresChangesFilter
+        {
+            Schema = "public",
+            Table = "flights",
+            Filter = $"id=eq.{flightId}"
+        });
+
+        _channel.OnPostgresChange((_, change) =>
+        {
+            var passenger = change.Model<FlightPassenger>();
+            if (passenger != null && passenger.FlightId == flightId)
+                OnPassengerChanged?.Invoke(passenger);
+        }, ListenType.All, new PostgresChangesFilter
+        {
+            Schema = "public",
+            Table = "flight_passengers",
+            Filter = $"flight_id=eq.{flightId}"
+        });
+
+        _channel.OnPostgresChange((_, change) =>
+        {
+            var message = change.Model<FlightMessage>();
+            if (message != null && message.FlightId == flightId)
+                OnMessageInserted?.Invoke(message);
+        }, ListenType.Inserts, new PostgresChangesFilter
+        {
+            Schema = "public",
+            Table = "flight_messages",
+            Filter = $"flight_id=eq.{flightId}"
         });
 
         // 2. Presence (Who is live & focusing)
@@ -84,7 +96,6 @@ public class FlightRealtimeService : IAsyncDisposable
             if (stroke != null) OnWhiteboardStrokeReceived?.Invoke(stroke);
         });
 
-        // Subscribe AFTER registering all handlers
         await _channel.Subscribe();
         await _presence.Track(myInitialPresence);
     }
@@ -107,7 +118,7 @@ public class FlightRealtimeService : IAsyncDisposable
             await _whiteboardBroadcast.Send("stroke", new WhiteboardBroadcast { Payload = stroke });
     }
 
-    public async Task LeaveRoomAsync()
+    public void LeaveRoom()
     {
         if (_channel != null)
         {
@@ -119,8 +130,9 @@ public class FlightRealtimeService : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await LeaveRoomAsync();
+        LeaveRoom();
+        return ValueTask.CompletedTask;
     }
 }

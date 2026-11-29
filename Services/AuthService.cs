@@ -1,6 +1,7 @@
 using Lipad.Models.Database;
 using Lipad.Models.Forms;
 using Supabase.Gotrue;
+using static Supabase.Gotrue.Constants;
 
 namespace Lipad.Services;
 
@@ -24,7 +25,6 @@ public class AuthService
     {
         try
         {
-            // Check if username is already taken
             var existing = await _supabase.From<Profile>()
                 .Where(p => p.Username == model.Username)
                 .Get();
@@ -40,8 +40,13 @@ public class AuthService
                 }
             };
 
-            var session = await _supabase.Auth.SignUp(model.Email, model.Password, signUpOptions);
-            if (session?.User == null || !Guid.TryParse(session.User.Id, out var userId))
+            var signedUp = await _supabase.Auth.SignUpAsync(
+                SignUpType.Email,
+                model.Email,
+                model.Password,
+                signUpOptions);
+
+            if (signedUp?.User == null || !Guid.TryParse(signedUp.User.Id, out var userId))
                 return (false, "Registration failed. Please check your details.");
 
             var profile = new Profile
