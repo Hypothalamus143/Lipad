@@ -1,10 +1,22 @@
+using Newtonsoft.Json;
+using Supabase.Realtime.Models;
+
 namespace Lipad.Models.Realtime;
 
-public class PassengerPresenceState
+public class PassengerPresenceState : BasePresence
 {
+    [JsonProperty("userId")]
     public Guid UserId { get; set; }
+
+    [JsonProperty("username")]
     public string Username { get; set; } = string.Empty;
+
+    [JsonProperty("seatNumber")]
     public string SeatNumber { get; set; } = "1A";
-    public string LiveStatus { get; set; } = "Ready"; // Ready, Focusing, AwayWarning, Drawing
+
+    [JsonProperty("liveStatus")]
+    public string LiveStatus { get; set; } = "Ready";
+
+    [JsonProperty("updatedAtUtc")]
     public DateTime UpdatedAtUtc { get; set; }
 }
