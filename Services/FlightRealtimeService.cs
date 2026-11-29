@@ -1,0 +1,126 @@
+using Lipad.Models.Database;
+using Lipad.Models.Realtime;
+using Supabase.Realtime;
+using Supabase.Realtime.Interfaces;
+using Supabase.Realtime.PostgresChanges;
+using static Supabase.Realtime.Constants;
+using static Supabase.Realtime.PostgresChanges.PostgresChangesOptions;
+
+namespace Lipad.Services;
+
+public class FlightRealtimeService : IAsyncDisposable
+{
+    private readonly Supabase.Client _supabase;
+    private RealtimeChannel? _channel;
+    private RealtimePresence<PassengerPresenceState>? _presence;
+    private RealtimeBroadcast<TurbulenceBroadcast>? _turbulenceBroadcast;
+    private RealtimeBroadcast<WhiteboardBroadcast>? _whiteboardBroadcast;
+
+    public event Action<Flight>? OnFlightUpdated;
+    public event Action<FlightPassenger>? OnPassengerChanged;
+    public event Action<FlightMessage>? OnMessageInserted;
+    public event Action<List<PassengerPresenceState>>? OnPresenceSynced;
+    public event Action<TurbulenceAlertPacket>? OnTurbulenceReceived;
+    public event Action<WhiteboardStrokePacket>? OnWhiteboardStrokeReceived;
+
+    public FlightRealtimeService(Supabase.Client supabase)
+    {
+        _supabase = supabase;
+    }
+
+    public async Task JoinRoomAsync(Guid flightId, PassengerPresenceState myInitialPresence)
+    {
+        await LeaveRoomAsync();
+
+        _channel = _supabase.Realtime.Channel($"flight-{flightId}");
+
+        // 1. Postgres Changes (Flights, Passengers, Chat)
+        _channel.Register(new PostgresChangesOptions("public", "flights", ListenType.Updates, $"id=eq.{flightId}"));
+        _channel.Register(new PostgresChangesOptions("public", "flight_passengers", ListenType.All, $"flight_id=eq.{flightId}"));
+        _channel.Register(new PostgresChangesOptions("public", "flight_messages", ListenType.Inserts, $"flight_id=eq.{flightId}"));
+
+        _channel.AddPostgresChangeHandler(ListenType.All, (_, change) =>
+        {
+            if (change.Payload?.Data?.Table == "flights")
+            {
+                var updated = change.Model<Flight>();
+                if (updated != null) OnFlightUpdated?.Invoke(updated);
+            }
+            else if (change.Payload?.Data?.Table == "flight_passengers")
+            {
+                var passenger = change.Model<FlightPassenger>();
+                if (passenger != null) OnPassengerChanged?.Invoke(passenger);
+            }
+            else if (change.Payload?.Data?.Table == "flight_messages")
+            {
+                var message = change.Model<FlightMessage>();
+                if (message != null) OnMessageInserted?.Invoke(message);
+            }
+        });
+
+        // 2. Presence (Who is live & focusing)
+        _presence = _channel.Register<PassengerPresenceState>(myInitialPresence.UserId.ToString());
+        _presence.AddPresenceEventHandler(IRealtimePresence.EventType.Sync, (_, _) =>
+        {
+            if (_presence == null) return;
+            var list = _presence.CurrentState.Values
+                .SelectMany(entries => entries)
+                .ToList();
+            OnPresenceSynced?.Invoke(list);
+        });
+
+        // 3. Broadcast (Turbulence Shake + Whiteboard Strokes)
+        _turbulenceBroadcast = _channel.Register<TurbulenceBroadcast>(broadcastSelf: true);
+        _turbulenceBroadcast.AddBroadcastEventHandler((_, _) =>
+        {
+            var packet = _turbulenceBroadcast.Current()?.Payload;
+            if (packet != null) OnTurbulenceReceived?.Invoke(packet);
+        });
+
+        _whiteboardBroadcast = _channel.Register<WhiteboardBroadcast>(broadcastSelf: false);
+        _whiteboardBroadcast.AddBroadcastEventHandler((_, _) =>
+        {
+            var stroke = _whiteboardBroadcast.Current()?.Payload;
+            if (stroke != null) OnWhiteboardStrokeReceived?.Invoke(stroke);
+        });
+
+        // Subscribe AFTER registering all handlers
+        await _channel.Subscribe();
+        await _presence.Track(myInitialPresence);
+    }
+
+    public async Task UpdatePresenceAsync(PassengerPresenceState state)
+    {
+        if (_presence != null)
+            await _presence.Track(state);
+    }
+
+    public async Task BroadcastTurbulenceAsync(TurbulenceAlertPacket alert)
+    {
+        if (_turbulenceBroadcast != null)
+            await _turbulenceBroadcast.Send("turbulence", new TurbulenceBroadcast { Payload = alert });
+    }
+
+    public async Task BroadcastStrokeAsync(WhiteboardStrokePacket stroke)
+    {
+        if (_whiteboardBroadcast != null)
+            await _whiteboardBroadcast.Send("stroke", new WhiteboardBroadcast { Payload = stroke });
+    }
+
+    public async Task LeaveRoomAsync()
+    {
+        if (_channel != null)
+        {
+            _channel.Unsubscribe();
+            _channel = null;
+            _presence = null;
+            _turbulenceBroadcast = null;
+            _whiteboardBroadcast = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await LeaveRoomAsync();
+    }
+}
