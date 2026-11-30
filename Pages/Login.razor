@@ -2,35 +2,57 @@
 @inject AuthService AuthService
 @inject NavigationManager Nav
 
-<h1>Lipad — Pilot Check-In</h1>
+<div class="flex min-h-screen items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl shadow-sky-900/5">
+        <div class="mb-6 text-center">
+            <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-sky-600 text-2xl text-white shadow-md shadow-sky-600/20">
+                ✈️
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Lipad Check-In</h1>
+            <p class="mt-1 text-sm text-slate-500">Sign in to board your next study flight</p>
+        </div>
 
-@if (!string.IsNullOrEmpty(_error))
-{
-    <p style="color: red;">@_error</p>
-}
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                @_error
+            </div>
+        }
 
-<EditForm Model="_model" OnValidSubmit="HandleLoginAsync">
-    <DataAnnotationsValidator />
+        <EditForm Model="_model" OnValidSubmit="HandleLoginAsync" class="space-y-4">
+            <DataAnnotationsValidator />
 
-    <div>
-        <label>Email</label><br />
-        <InputText @bind-Value="_model.Email" type="email" placeholder="juan@example.com" />
-        <ValidationMessage For="@(() => _model.Email)" />
+            <div>
+                <label class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">Email</label>
+                <InputText @bind-Value="_model.Email"
+                           type="email"
+                           placeholder="juan@example.com"
+                           class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                <ValidationMessage For="@(() => _model.Email)" />
+            </div>
+
+            <div>
+                <label class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">Password</label>
+                <InputText @bind-Value="_model.Password"
+                           type="password"
+                           placeholder="••••••••"
+                           class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                <ValidationMessage For="@(() => _model.Password)" />
+            </div>
+
+            <button type="submit"
+                    disabled="@_isSubmitting"
+                    class="w-full cursor-pointer rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60">
+                @(_isSubmitting ? "Checking in..." : "Check In & Enter Terminal")
+            </button>
+        </EditForm>
+
+        <p class="mt-6 text-center text-sm text-slate-500">
+            New passenger?
+            <a href="/register" class="font-semibold text-sky-600 hover:text-sky-700 hover:underline">Register here</a>
+        </p>
     </div>
-
-    <div>
-        <label>Password</label><br />
-        <InputText @bind-Value="_model.Password" type="password" />
-        <ValidationMessage For="@(() => _model.Password)" />
-    </div>
-
-    <br />
-    <button type="submit" disabled="@_isSubmitting">
-        @(_isSubmitting ? "Checking in..." : "Log In")
-    </button>
-</EditForm>
-
-<p>New to Lipad? <a href="/register">Register here</a></p>
+</div>
 
 @code {
     private readonly UserLoginModel _model = new();

@@ -11,13 +11,22 @@
     <link href="Lipad.styles.css" rel="stylesheet" /> -->
 </head>
 
-<body>
+<body class="bg-slate-50">
     <div id="app">
-        <svg class="loading-progress">
-            <circle r="40%" cx="50%" cy="50%" />
-            <circle r="40%" cx="50%" cy="50%" />
-        </svg>
-        <div class="loading-progress-text"></div>
+        <div class="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-4">
+            <div class="flex h-14 w-14 animate-pulse items-center justify-center rounded-2xl bg-sky-600 text-2xl text-white shadow-sm">
+                ✈️
+            </div>
+            <div class="text-center">
+                <h1 class="text-lg font-bold tracking-tight text-slate-900">Lipad Terminal</h1>
+                <p class="mt-0.5 text-xs text-slate-500">Preparing for departure...</p>
+            </div>
+            <div class="h-1.5 w-56 overflow-hidden rounded-full bg-slate-200">
+                <div class="h-full rounded-full bg-sky-600 transition-[width] duration-200 ease-linear"
+                     style="width: var(--blazor-load-percentage, 0%);"></div>
+            </div>
+            <p class="loading-progress-text font-mono text-xs font-semibold text-sky-700"></p>
+        </div>
     </div>
 
     <div id="blazor-error-ui">

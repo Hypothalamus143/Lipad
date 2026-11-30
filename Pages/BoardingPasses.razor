@@ -2,42 +2,109 @@
 @attribute [Authorize]
 @inject BoardingPassService BoardingPassService
 
-<h1>My Boarding Passes</h1>
-<p><a href="/">← Back to Terminal</a></p>
-
-@if (_isLoading)
-{
-    <p>Loading your flight log...</p>
-}
-else if (_passes.Count == 0)
-{
-    <p>No boarding passes yet. Complete a flight to earn your first one!</p>
-}
-else
-{
-    <div style="display: grid; gap: 1rem;">
-        @foreach (var pass in _passes)
-        {
-            <article style="border: 2px dashed #333; padding: 1rem;">
-                <div>
-                    <strong>@pass.PassNumber</strong> —
-                    <span>@pass.OriginCode → @pass.DestinationCode</span>
-                    (<em>@pass.FlightClass</em>)
-                </div>
-                <div>Topic: @pass.Topic</div>
-                <div>
-                    Focus: @pass.PlannedDurationMinutes min |
-                    Group Delay: +@pass.GroupDelaySeconds sec |
-                    Result:
-                    <strong style="color: @(pass.LandingGrade == LandingGrades.Smooth ? "green" : "orange");">
-                        @pass.LandingGrade
-                    </strong>
-                </div>
-                <small>Landed: @pass.IssuedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")</small>
-            </article>
-        }
+<div class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">🎫 My Boarding Passes</h1>
+            <p class="text-sm text-slate-500">Proof of every completed study flight</p>
+        </div>
+        <div class="flex gap-2">
+            <a href="/snapshots" class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                🖼️ Whiteboard Archive
+            </a>
+            <a href="/" class="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                ← Terminal Lobby
+            </a>
+        </div>
     </div>
-}
+
+    @if (_isLoading)
+    {
+        <div class="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            Loading your flight log...
+        </div>
+    }
+    else if (_passes.Count == 0)
+    {
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+            <p class="text-base font-semibold text-slate-700">No boarding passes yet</p>
+            <p class="mt-1 text-sm text-slate-500">Complete a focus flight to earn your first ticket.</p>
+            <a href="/" class="mt-4 inline-block rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700">
+                Book a Flight
+            </a>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+            @foreach (var pass in _passes)
+            {
+                var isSmooth = pass.LandingGrade == LandingGrades.Smooth;
+                <article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                    @* Airline Header Strip *@
+                    <div class="flex items-center justify-between bg-slate-900 px-5 py-3 text-white">
+                        <div class="flex items-center gap-2">
+                            <span class="text-sm">✈️</span>
+                            <span class="font-mono text-xs font-bold tracking-wider uppercase text-sky-300">Lipad Airways</span>
+                        </div>
+                        <span class="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                            @pass.PassNumber
+                        </span>
+                    </div>
+
+                    @* Main Route & Topic *@
+                    <div class="p-5">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="font-mono text-2xl font-extrabold text-slate-900">@pass.OriginCode</div>
+                                <div class="text-[11px] uppercase tracking-wider text-slate-400">Origin</div>
+                            </div>
+
+                            <div class="flex flex-1 items-center px-4">
+                                <div class="h-px flex-1 border-t-2 border-dashed border-slate-300"></div>
+                                <span class="px-2 text-sky-600">✈️</span>
+                                <div class="h-px flex-1 border-t-2 border-dashed border-slate-300"></div>
+                            </div>
+
+                            <div class="text-right">
+                                <div class="font-mono text-2xl font-extrabold text-slate-900">@pass.DestinationCode</div>
+                                <div class="text-[11px] uppercase tracking-wider text-slate-400">Destination</div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5">
+                            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Study Topic</div>
+                            <div class="truncate text-sm font-semibold text-slate-800">@pass.Topic</div>
+                        </div>
+                    </div>
+
+                    @* Perforated Ticket Tear Line *@
+                    <div class="border-t-2 border-dashed border-slate-200 bg-slate-50/70 px-5 py-3.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="flex items-center gap-3 text-slate-600">
+                                <span><strong class="text-slate-900">@pass.PlannedDurationMinutes m</strong> focus</span>
+                                <span>•</span>
+                                <span><strong class="text-slate-900">@pass.FlightClass</strong></span>
+                                @if (pass.GroupDelaySeconds > 0)
+                                {
+                                    <span>•</span>
+                                    <span class="font-semibold text-rose-600">+@pass.GroupDelaySeconds s delay</span>
+                                }
+                            </div>
+
+                            <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold @(isSmooth ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")">
+                                @(isSmooth ? "✓ Smooth Landing" : "🌪️ Turbulent Landing")
+                            </span>
+                        </div>
+                        <div class="mt-2 text-[11px] text-slate-400">
+                            Landed @pass.IssuedAt.ToLocalTime().ToString("MMM dd, yyyy • h:mm tt")
+                        </div>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</div>
 
 @code {
     private List<BoardingPass> _passes = new();

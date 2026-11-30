@@ -5,107 +5,185 @@
 @inject FlightRouteCatalog RouteCatalog
 @inject NavigationManager Nav
 
-<header style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ccc; padding-bottom: 1rem;">
-    <div>
-        <h1>Lipad Terminal</h1>
-        @if (_profile != null)
-        {
-            <p>
-                Pilot: <strong>@_profile.Username</strong> |
-                Flights Completed: <strong>@_profile.CompletedFlightsCount</strong> |
-                Total Focus: <strong>@_profile.TotalFlightMinutes mins</strong>
-            </p>
-        }
-    </div>
-    <div>
-    <a href="/passes">My Boarding Passes</a> |
-        <a href="/snapshots">Whiteboard Archive</a> |
-    <button @onclick="HandleLogoutAsync">Log Out</button>
-</div>
-</header>
+<div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+    @* --- TOP TERMINAL NAVBAR --- *@
+    <header class="mb-8 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-3.5">
+            <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-600 text-xl text-white shadow-sm">
+                ✈️
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight text-slate-900">Lipad Terminal</h1>
+                @if (_profile != null)
+                {
+                    <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>Pilot <strong class="text-slate-800">@_profile.Username</strong></span>
+                        <span>•</span>
+                        <span class="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
+                            @_profile.CompletedFlightsCount flights
+                        </span>
+                        <span class="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700">
+                            @_profile.TotalFlightMinutes mins focused
+                        </span>
+                    </div>
+                }
+            </div>
+        </div>
 
-@if (!string.IsNullOrEmpty(_error))
-{
-    <p style="color: red;">@_error</p>
-}
-
-<section style="margin-top: 1.5rem;">
-    <h2>Join a Flight</h2>
-    <EditForm Model="_joinModel" OnValidSubmit="HandleJoinFlightAsync">
-        <DataAnnotationsValidator />
-        <InputText Value="@_joinModel.FlightCode"
-                   ValueChanged="@(val => _joinModel.FlightCode = val?.ToUpperInvariant() ?? string.Empty)"
-                   ValueExpression="@(() => _joinModel.FlightCode)"
-                   placeholder="LP-1234" />
-        <button type="submit" disabled="@_isBusy">Board Flight</button>
-        <ValidationMessage For="@(() => _joinModel.FlightCode)" />
-    </EditForm>
-</section>
-
-<hr />
-
-<section style="margin-top: 1.5rem;">
-    <h2>Book a New Study Flight</h2>
-
-    <div style="margin-bottom: 1rem;">
-        <strong>Suggested Routes:</strong><br />
-        @foreach (var preset in RouteCatalog.Presets)
-        {
-            <button type="button"
-                    style="margin: 4px; @(preset.SuggestedMinutes == _createModel.DurationMinutes ? "font-weight:bold; border: 2px solid black;" : "")"
-                    @onclick="() => SelectPreset(preset.SuggestedMinutes)">
-                @preset.SuggestedMinutes m — @preset.OriginCode → @preset.DestinationCode (@preset.DestinationCity) [@preset.FlightClass]
+        <nav class="flex flex-wrap items-center gap-2">
+            <a href="/passes"
+               class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                🎫 Boarding Passes
+            </a>
+            <a href="/snapshots"
+               class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                🖼️ Whiteboard Archive
+            </a>
+            <button @onclick="HandleLogoutAsync"
+                    class="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
+                Log Out
             </button>
-        }
+        </nav>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+            ⚠️ @_error
+        </div>
+    }
+
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        @* --- LEFT: JOIN FLIGHT GATE --- *@
+        <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-1">
+            <div class="mb-4">
+                <span class="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                    Gate Check-In
+                </span>
+                <h2 class="mt-2 text-lg font-bold text-slate-900">Board a Flight</h2>
+                <p class="mt-1 text-xs text-slate-500">Enter your study group’s 4-digit flight code.</p>
+            </div>
+
+            <EditForm Model="_joinModel" OnValidSubmit="HandleJoinFlightAsync" class="space-y-3">
+                <DataAnnotationsValidator />
+                <div>
+                    <InputText Value="@_joinModel.FlightCode"
+                               ValueChanged="@(val => _joinModel.FlightCode = val?.ToUpperInvariant() ?? string.Empty)"
+                               ValueExpression="@(() => _joinModel.FlightCode)"
+                               placeholder="LP-1234"
+                               class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center font-mono text-lg font-bold tracking-widest text-slate-900 uppercase outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20" />
+                    <ValidationMessage For="@(() => _joinModel.FlightCode)" />
+                </div>
+
+                <button type="submit"
+                        disabled="@_isBusy"
+                        class="w-full cursor-pointer rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60">
+                    @(_isBusy ? "Boarding..." : "Board Flight →")
+                </button>
+            </EditForm>
+        </section>
+
+        @* --- RIGHT: BOOK A NEW STUDY FLIGHT --- *@
+        <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+            <div class="mb-5">
+                <span class="inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-sky-800">
+                    Flight Planner
+                </span>
+                <h2 class="mt-2 text-lg font-bold text-slate-900">Book a New Study Flight</h2>
+            </div>
+
+            @* Route Presets Grid *@
+            <div class="mb-6">
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Quick-Pick Destinations</p>
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                    @foreach (var preset in RouteCatalog.Presets)
+                    {
+                        var isSelected = preset.SuggestedMinutes == _createModel.DurationMinutes;
+                        <button type="button"
+                                @onclick="() => SelectPreset(preset.SuggestedMinutes)"
+                                class="cursor-pointer rounded-xl border p-2.5 text-left transition @(isSelected ? "border-sky-600 bg-sky-50 ring-2 ring-sky-500/20" : "border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-slate-100")">
+                            <div class="flex items-center justify-between">
+                                <span class="text-sm font-bold text-slate-900">@preset.SuggestedMinutes m</span>
+                                <span class="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 shadow-2xs">
+                                    @preset.FlightClass
+                                </span>
+                            </div>
+                            <div class="mt-1 font-mono text-xs font-semibold text-sky-700">
+                                @preset.OriginCode → @preset.DestinationCode
+                            </div>
+                            <div class="truncate text-[11px] text-slate-500">@preset.DestinationCity</div>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <EditForm Model="_createModel" OnValidSubmit="HandleCreateFlightAsync" class="space-y-4">
+                <DataAnnotationsValidator />
+
+                <div>
+                    <label class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">Study Topic / Goal</label>
+                    <InputText @bind-Value="_createModel.Topic"
+                               placeholder="e.g. Calculus Finals Review"
+                               class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                    <ValidationMessage For="@(() => _createModel.Topic)" />
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">Duration (15–240 mins)</label>
+                        <InputNumber @bind-Value="_createModel.DurationMinutes"
+                                     class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                        <ValidationMessage For="@(() => _createModel.DurationMinutes)" />
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-600">Max Passengers (1–20)</label>
+                        <InputNumber @bind-Value="_createModel.MaxPassengers"
+                                     class="w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                        <ValidationMessage For="@(() => _createModel.MaxPassengers)" />
+                    </div>
+                </div>
+
+                @* Assigned Route Live Preview *@
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="font-mono font-bold text-sky-900">@PreviewRoute.OriginCode → @PreviewRoute.DestinationCode</span>
+                        <span class="text-slate-600">(@PreviewRoute.DestinationCity)</span>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs font-semibold text-sky-800">
+                        <span>@PreviewRoute.DistanceKm km</span>
+                        <span>•</span>
+                        <span class="rounded-md bg-white px-2 py-0.5 shadow-2xs">@PreviewRoute.FlightClass</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 p-3 hover:bg-slate-50">
+                        <InputCheckbox @bind-Value="_createModel.StrictModeEnabled" class="mt-0.5 h-4 w-4 rounded accent-sky-600" />
+                        <span class="text-xs text-slate-700">
+                            <strong class="block text-slate-900">Strict Focus Mode</strong>
+                            Lock group chat while in the air
+                        </span>
+                    </label>
+
+                    <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 p-3 hover:bg-slate-50">
+                        <InputCheckbox @bind-Value="_createModel.TurbulenceShakeEnabled" class="mt-0.5 h-4 w-4 rounded accent-sky-600" />
+                        <span class="text-xs text-slate-700">
+                            <strong class="block text-slate-900">Turbulence Shake</strong>
+                            Shake cabin on +30s distraction delays
+                        </span>
+                    </label>
+                </div>
+
+                <button type="submit"
+                        disabled="@_isBusy"
+                        class="w-full cursor-pointer rounded-xl bg-sky-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60">
+                    @(_isBusy ? "Booking Flight..." : "🛫 Book & Open Gate")
+                </button>
+            </EditForm>
+        </section>
     </div>
-
-    <EditForm Model="_createModel" OnValidSubmit="HandleCreateFlightAsync">
-        <DataAnnotationsValidator />
-
-        <div>
-            <label>Study Topic / Goal</label><br />
-            <InputText @bind-Value="_createModel.Topic" placeholder="Calculus Finals Review" />
-            <ValidationMessage For="@(() => _createModel.Topic)" />
-        </div>
-
-        <div>
-            <label>Duration (Minutes: 15–240)</label><br />
-            <InputNumber @bind-Value="_createModel.DurationMinutes" />
-            <ValidationMessage For="@(() => _createModel.DurationMinutes)" />
-        </div>
-
-        <p style="background: #f4f4f4; padding: 0.5rem;">
-            <strong>Assigned Route:</strong> @PreviewRoute.OriginCode → @PreviewRoute.DestinationCode (@PreviewRoute.DestinationCity) |
-            <strong>Distance:</strong> @PreviewRoute.DistanceKm km |
-            <strong>Class:</strong> @PreviewRoute.FlightClass
-        </p>
-
-        <div>
-            <label>Max Passengers (1–20)</label><br />
-            <InputNumber @bind-Value="_createModel.MaxPassengers" />
-            <ValidationMessage For="@(() => _createModel.MaxPassengers)" />
-        </div>
-
-        <div>
-            <label>
-                <InputCheckbox @bind-Value="_createModel.StrictModeEnabled" />
-                Strict Mode (Lock chat during flight)
-            </label>
-        </div>
-
-        <div>
-            <label>
-                <InputCheckbox @bind-Value="_createModel.TurbulenceShakeEnabled" />
-                Turbulence Shake (Shake screen when someone causes a +30s delay)
-            </label>
-        </div>
-
-        <br />
-        <button type="submit" disabled="@_isBusy">
-            @(_isBusy ? "Booking..." : "Book & Open Gate")
-        </button>
-    </EditForm>
-</section>
+</div>
 
 @code {
     private Profile? _profile;
