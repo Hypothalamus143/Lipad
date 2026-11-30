@@ -25,6 +25,14 @@ public class BoardingPassService
 
         if (existing != null) return existing;
 
+        // Ensure passenger didn't bail out mid-flight
+        var passenger = await _supabase.From<FlightPassenger>()
+            .Where(p => p.FlightId == flight.Id && p.UserId == userId)
+            .Single();
+
+        if (passenger == null || passenger.Status == PassengerStatuses.BailedOut)
+            return null;
+
         // Shared group fate: if the flight had any +30s delays, everyone gets TurbulentLanding
         var grade = flight.TotalDelaySeconds > 0
             ? LandingGrades.Turbulent

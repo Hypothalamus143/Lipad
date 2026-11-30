@@ -1,5 +1,6 @@
 @page "/flight/{FlightCode}"
 @attribute [Authorize]
+@using Lipad.Components
 @inject AuthService AuthService
 @inject FlightService FlightService
 @inject FlightRealtimeService RealtimeService
@@ -35,12 +36,34 @@ else if (!string.IsNullOrEmpty(_loadError) || _flight == null)
 else
 {
     <div class="@(_isShaking ? "turbulence-active" : "")" style="padding: 1rem;">
-        @* --- WARNING & TURBULENCE BANNERS --- *@
+        @* --- WARNING, BAIL-OUT & TURBULENCE BANNERS --- *@
         @if (DistractionService.State.IsInGracePeriod)
         {
             <div style="background: #fef08a; border: 2px solid #ca8a04; padding: 0.75rem; margin-bottom: 1rem;">
                 ⚠️ <strong>Return to your seat!</strong> You left the cabin. +30s group delay in
                 <strong>@DistractionService.State.GraceSecondsRemaining</strong>s...
+            </div>
+        }
+
+        @if (_confirmBailOut && _flight.Status == FlightStatuses.InFlight)
+        {
+            <div style="background: #fee2e2; border: 2px solid #dc2626; padding: 0.75rem; margin-bottom: 1rem;">
+                ⚠️ <strong>Abandon Flight?</strong> Leaving mid-air will forfeit your Boarding Pass and add
+                <strong>+30s turbulence</strong> to the crew.
+                <button type="button" @onclick="HandleLeaveGateAsync" disabled="@_isLeaving" style="margin-left: 0.5rem;">
+                    @(_isLeaving ? "Leaving..." : "Yes, Bail Out")
+                </button>
+                <button type="button" @onclick="() => _confirmBailOut = false" style="margin-left: 0.25rem;">
+                    Stay Onboard
+                </button>
+            </div>
+        }
+
+        @if (_flight.Status == FlightStatuses.Cancelled)
+        {
+            <div style="background: #f1f5f9; border: 2px solid #64748b; padding: 0.75rem; margin-bottom: 1rem;">
+                🚫 <strong>Flight Cancelled:</strong> The Captain closed this gate before departure.
+                <a href="/">Return to Terminal</a>
             </div>
         }
 
@@ -63,7 +86,22 @@ else
                     </p>
                 </div>
                 <div>
-                    <a href="/">Leave Gate</a>
+                    @if (_flight.Status == FlightStatuses.Boarding)
+                    {
+                        <button type="button" @onclick="HandleLeaveGateAsync" disabled="@_isLeaving">
+                            Leave Gate
+                        </button>
+                    }
+                    else if (_flight.Status == FlightStatuses.InFlight)
+                    {
+                        <button type="button" @onclick="() => _confirmBailOut = true" style="color: #dc2626;">
+                            Abandon Flight
+                        </button>
+                    }
+                    else
+                    {
+                        <a href="/">Return to Terminal</a>
+                    }
                 </div>
             </div>
 
@@ -83,6 +121,10 @@ else
                             {
                                 <span style="color: #dc2626;"> (+@(_flight.TotalDelaySeconds)s turbulence delay)</span>
                             }
+                        }
+                        else if (_flight.Status == FlightStatuses.Cancelled)
+                        {
+                            <strong>Cancelled</strong>
                         }
                         else
                         {
@@ -153,7 +195,7 @@ else
                                 {
                                     <span>(Captain)</span>
                                 }
-                                — <em>@(live != null ? live.LiveStatus : "Offline")</em>
+                                — <em>@(p.Status == PassengerStatuses.BailedOut ? "Bailed Out 🪂" : (live != null ? live.LiveStatus : "Offline"))</em>
                                 @if (p.DistractionCount > 0)
                                 {
                                     <small style="color:#dc2626;">(@p.DistractionCount distractions)</small>
@@ -245,6 +287,8 @@ else
     private bool _isShaking;
     private string? _turbulenceBanner;
     private bool _hasTriggeredLanding;
+    private bool _confirmBailOut;
+    private bool _isLeaving;
 
     private PeriodicTimer? _periodicTimer;
     private CancellationTokenSource _timerCts = new();
@@ -350,6 +394,35 @@ else
         await FlightService.StartTakeoffAsync(_flight);
     }
 
+    private async Task HandleLeaveGateAsync()
+    {
+        if (_flight == null || _isLeaving) return;
+        _isLeaving = true;
+
+        var (bailedOut, newArrival, newDelay) = await FlightService.LeaveOrBailOutAsync(_flight);
+
+        if (bailedOut)
+        {
+            var username = _myProfile?.Username ?? "A passenger";
+
+            await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
+            {
+                TriggeredByUserId = _myUserId,
+                TriggeredByUsername = username,
+                SecondsAdded = 30,
+                NewTotalDelaySeconds = newDelay,
+                NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
+                OccurredAtUtc = DateTime.UtcNow
+            });
+
+            await FlightService.SendSystemMessageAsync(
+                _flight.Id,
+                $"🪂 {username} bailed out mid-flight! (+30s group delay)");
+        }
+
+        Nav.NavigateTo("/");
+    }
+
     private async Task CompleteFlightAsync()
     {
         if (_flight == null) return;
@@ -362,7 +435,7 @@ else
 
     private async Task HandlePenaltyTriggeredAsync()
     {
-        if (_flight == null || _flight.Status != FlightStatuses.InFlight) return;
+        if (_flight == null || _flight.Status != FlightStatuses.InFlight || _isLeaving) return;
 
         var (newArrival, newTotalDelay) = await FlightService.ApplyGroupDelayAsync(_flight);
         _flight.ExpectedArrivalAt = newArrival;
@@ -428,6 +501,10 @@ else
             {
                 _hasTriggeredLanding = true;
                 await CompleteFlightAsync();
+            }
+            else if (updated.Status == FlightStatuses.Cancelled)
+            {
+                await DistractionService.StopMonitoringAsync();
             }
 
             StateHasChanged();
