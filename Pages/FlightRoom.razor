@@ -285,6 +285,7 @@ else
     private bool _pendingReturnShake;
     private bool _turbulenceShakeEnabled;
     private int _lastShakenDelaySeconds;
+    private int _bannerDelaySeconds;
     private bool _isSyncing;
     private int _tickCount;
 
@@ -379,6 +380,20 @@ else
 
             _passengers = await FlightService.GetPassengersAsync(_flight.Id);
             _messages = await FlightService.GetMessagesAsync(_flight.Id);
+
+            // Always sync the banner to the most recent turbulence/bail-out alert
+            if (_flight.TotalDelaySeconds > 0)
+            {
+                var latestAlert = _messages.LastOrDefault(m =>
+                    m.MessageType == MessageTypes.SystemAlert &&
+                    (m.Content.Contains("Turbulence") || m.Content.Contains("bailed out")));
+
+                if (latestAlert != null)
+                {
+                    _turbulenceBanner = latestAlert.Content;
+                    _bannerDelaySeconds = _flight.TotalDelaySeconds;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -493,38 +508,39 @@ else
 
     private async Task HandlePenaltyTriggeredAsync()
     {
-        if (_flight == null || _flight.Status != FlightStatuses.InFlight || _isLeaving) return;
+    if (_flight == null || _flight.Status != FlightStatuses.InFlight || _isLeaving) return;
 
-        var (newArrival, newTotalDelay) = await FlightService.ApplyGroupDelayAsync(_flight);
-        _flight.ExpectedArrivalAt = newArrival;
-        _flight.TotalDelaySeconds = newTotalDelay;
+    var (newArrival, newTotalDelay) = await FlightService.ApplyGroupDelayAsync(_flight);
+    _flight.ExpectedArrivalAt = newArrival;
+    _flight.TotalDelaySeconds = newTotalDelay;
 
-        var username = _myProfile?.Username ?? "A passenger";
-        _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
-        _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
-        _pendingReturnShake = true;
+    var username = _myProfile?.Username ?? "A passenger";
+    _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
+    _bannerDelaySeconds = newTotalDelay;
+    _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
+    _pendingReturnShake = true;
 
-        try
+    try
+    {
+        await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
         {
-            await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
-            {
-                TriggeredByUserId = _myUserId,
-                TriggeredByUsername = username,
-                SecondsAdded = 30,
-                NewTotalDelaySeconds = newTotalDelay,
-                NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
-                OccurredAtUtc = DateTime.UtcNow
-            });
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Broadcast turbulence warning: {ex.Message}");
-        }
-
-        await FlightService.SendSystemMessageAsync(
-            _flight.Id,
-            $"Turbulence! {username} left the cabin (+30s group delay).");
+            TriggeredByUserId = _myUserId,
+            TriggeredByUsername = username,
+            SecondsAdded = 30,
+            NewTotalDelaySeconds = newTotalDelay,
+            NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
+            OccurredAtUtc = DateTime.UtcNow
+        });
     }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Broadcast turbulence warning: {ex.Message}");
+    }
+
+    await FlightService.SendSystemMessageAsync(
+        _flight.Id,
+        $"Turbulence! {username} left the cabin (+30s group delay).");
+}
 
     private void HandleDistractionStateChanged()
     {
@@ -566,8 +582,16 @@ else
 
         if (updated.TotalDelaySeconds > _lastShakenDelaySeconds)
         {
+            var added = updated.TotalDelaySeconds - _lastShakenDelaySeconds;
             _lastShakenDelaySeconds = updated.TotalDelaySeconds;
-            _turbulenceBanner ??= "Turbulence hit! (+30s added to flight)";
+
+            // Only show generic text if a named alert for this delay hasn't arrived yet
+            if (updated.TotalDelaySeconds > _bannerDelaySeconds)
+            {
+                _turbulenceBanner = $"Turbulence hit! (+{added}s added to flight)";
+                _bannerDelaySeconds = updated.TotalDelaySeconds;
+            }
+
             _ = TriggerShakeAsync();
         }
 
@@ -600,19 +624,46 @@ else
     }
 
     private void HandleMessageInserted(FlightMessage msg)
+{
+    _ = InvokeAsync(() =>
+    {
+        if (_messages.All(m => m.Id != msg.Id))
+        {
+            _messages.Add(msg);
+
+            if (msg.MessageType == MessageTypes.SystemAlert &&
+                (msg.Content.Contains("Turbulence") || msg.Content.Contains("bailed out")))
+            {
+                _turbulenceBanner = msg.Content;
+                if (_flight != null)
+                    _bannerDelaySeconds = _flight.TotalDelaySeconds;
+            }
+
+            StateHasChanged();
+        }
+    });
+}
+
+private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
     {
         _ = InvokeAsync(() =>
         {
-            if (_messages.All(m => m.Id != msg.Id))
+            if (_flight != null)
             {
-                _messages.Add(msg);
+                _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
+                _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
+            }
 
-                if (msg.MessageType == MessageTypes.SystemAlert &&
-                    (msg.Content.Contains("Turbulence") || msg.Content.Contains("bailed out")))
-                {
-                    _turbulenceBanner = msg.Content;
-                }
+            _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
+            _bannerDelaySeconds = alert.NewTotalDelaySeconds;
 
+            if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
+            {
+                _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
+                _ = TriggerShakeAsync();
+            }
+            else
+            {
                 StateHasChanged();
             }
         });
@@ -624,30 +675,6 @@ else
         {
             _presenceList = list;
             StateHasChanged();
-        });
-    }
-
-    private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
-    {
-        _ = InvokeAsync(() =>
-        {
-            if (_flight != null)
-            {
-                _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
-                _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
-            }
-
-            _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
-
-            if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
-            {
-                _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
-                _ = TriggerShakeAsync();
-            }
-            else
-            {
-                StateHasChanged();
-            }
         });
     }
 
