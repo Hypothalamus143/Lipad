@@ -1,16 +1,21 @@
-﻿<CascadingAuthenticationState>
+﻿@using Lipad.Components
+
+<CascadingAuthenticationState>
     <Router AppAssembly="@typeof(App).Assembly">
         <Found Context="routeData">
             <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
                 <NotAuthorized>
-                    <p class="p-6 text-slate-600">Please log in to board a flight.</p>
+                    <RedirectToLogin />
                 </NotAuthorized>
+                <Authorizing>
+                    <p style="padding: 2rem;">Checking boarding pass...</p>
+                </Authorizing>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="@routeData" Selector="h1" />
         </Found>
         <NotFound>
             <LayoutView Layout="@typeof(MainLayout)">
-                <p role="alert">Flight route not found (404).</p>
+                <p role="alert" style="padding: 2rem;">Flight route not found (404).</p>
             </LayoutView>
         </NotFound>
     </Router>
