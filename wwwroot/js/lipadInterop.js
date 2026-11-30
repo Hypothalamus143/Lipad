@@ -58,7 +58,7 @@ window.lipadInterop = {
             isDrawing: false,
             color: '#1E293B',
             width: 3,
-            mode: 'Draw', // 'Draw' or 'Erase'
+            mode: 'Draw',
             buffer: [],
             lastFlush: 0
         };
@@ -185,5 +185,25 @@ window.lipadInterop = {
     exportWhiteboardPng: function () {
         if (!this._wb) return '';
         return this._wb.canvas.toDataURL('image/png');
+    },
+
+    // Compressed WebP for fast peer-to-peer sync over Broadcast
+    exportWhiteboardForSync: function () {
+        if (!this._wb) return '';
+        return this._wb.canvas.toDataURL('image/webp', 0.8);
+    },
+
+    // Paints a synced base64 data URL or a Supabase Storage snapshot URL onto the canvas
+    drawImageUrl: function (imageUrl) {
+        if (!this._wb || !imageUrl) return;
+        const { ctx, canvas } = this._wb;
+        const img = new Image();
+        img.crossOrigin = 'anonymous'; // Prevents canvas tainting from Supabase Storage URLs
+        img.onload = () => {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        };
+        img.src = imageUrl;
     }
 };

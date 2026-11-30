@@ -4,9 +4,39 @@
 @implements IDisposable
 
 <section style="border: 1px solid #ccc; padding: 1rem;">
-    <h3>Shared Study Whiteboard</h3>
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+        <h3 style="margin: 0;">Shared Study Whiteboard</h3>
 
-    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; align-items: center;">
+        @* --- MANUAL COPY FROM CREW --- *@
+        @if (OtherOnlineCrew.Any())
+        {
+            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                <select @bind="_selectedPeerId">
+                    <option value="">-- Pick teammate --</option>
+                    @foreach (var peer in OtherOnlineCrew)
+                    {
+                        <option value="@peer.UserId">@peer.Username (@peer.SeatNumber)</option>
+                    }
+                </select>
+                <button type="button"
+                        @onclick="RequestPeerSyncAsync"
+                        disabled="@string.IsNullOrEmpty(_selectedPeerId)">
+                    📋 Copy Board
+                </button>
+            </div>
+        }
+        else
+        {
+            <small style="color: #64748b;">No other crew online to copy from.</small>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(_syncStatus))
+    {
+        <p style="margin: 0.4rem 0; color: #2563eb;"><small>@_syncStatus</small></p>
+    }
+
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; align-items: center;">
         <button type="button" @onclick='() => SetToolAsync("Draw", "#1E293B")'>Pen (Black)</button>
         <button type="button" @onclick='() => SetToolAsync("Draw", "#2563EB")'>Blue</button>
         <button type="button" @onclick='() => SetToolAsync("Draw", "#DC2626")'>Red</button>
@@ -43,40 +73,55 @@
         }
     </div>
 
-    @if (_snapshots.Count > 0)
-    {
-        <div style="margin-top: 1rem;">
-            <strong>Saved Snapshots:</strong>
+    <div style="margin-top: 1rem;">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <strong>Saved Snapshots (@_snapshots.Count):</strong>
+            <button type="button" @onclick="RefreshSnapshotsAsync">↻ Refresh</button>
+        </div>
+
+        @if (_snapshots.Count > 0)
+        {
             <ul>
                 @foreach (var snap in _snapshots)
                 {
-                    <li>
+                    <li style="margin-bottom: 0.25rem;">
                         <a href="@snap.ImageUrl" target="_blank">@snap.Title</a>
                         <small>(@snap.CreatedAt.ToLocalTime().ToString("h:mm tt"))</small>
+                        <button type="button"
+                                style="margin-left: 0.5rem;"
+                                @onclick="() => LoadSnapshotAsync(snap)">
+                            Load onto Board
+                        </button>
                     </li>
                 }
             </ul>
-        </div>
-    }
+        }
+    </div>
 </section>
 
 @code {
     [Parameter, EditorRequired] public Guid FlightId { get; set; }
     [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
+    [Parameter] public List<PassengerPresenceState> OnlineCrew { get; set; } = new();
+
+    private IEnumerable<PassengerPresenceState> OtherOnlineCrew =>
+        OnlineCrew.Where(p => p.UserId != CurrentUserId).GroupBy(p => p.UserId).Select(g => g.First());
 
     private DotNetObjectReference<SharedWhiteboard>? _dotNetRef;
     private readonly SaveWhiteboardModel _saveModel = new();
     private List<WhiteboardSnapshot> _snapshots = new();
+    private string _selectedPeerId = string.Empty;
     private string _mode = "Draw";
     private string _color = "#1E293B";
     private double _brushWidth = 3;
     private bool _isSaving;
     private string? _saveStatus;
+    private string? _syncStatus;
 
     protected override async Task OnInitializedAsync()
     {
         RealtimeService.OnWhiteboardStrokeReceived += HandleRemoteStroke;
-        _snapshots = await WhiteboardService.GetFlightSnapshotsAsync(FlightId);
+        await RefreshSnapshotsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -101,18 +146,87 @@
         });
     }
 
+    private async Task RequestPeerSyncAsync()
+    {
+        if (!Guid.TryParse(_selectedPeerId, out var targetId)) return;
+
+        _syncStatus = "Requesting whiteboard from teammate...";
+        await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
+        {
+            SenderUserId = CurrentUserId,
+            TargetUserId = targetId,
+            Action = "SyncRequest"
+        });
+    }
+
+    private async Task LoadSnapshotAsync(WhiteboardSnapshot snap)
+    {
+        await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", snap.ImageUrl);
+        await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
+        {
+            SenderUserId = CurrentUserId,
+            Action = "LoadImage",
+            ImageDataUrl = snap.ImageUrl
+        });
+        _syncStatus = $"Loaded \"{snap.Title}\" onto board.";
+    }
+
+    private async Task RefreshSnapshotsAsync()
+    {
+        _snapshots = await WhiteboardService.GetFlightSnapshotsAsync(FlightId);
+    }
+
     private async void HandleRemoteStroke(WhiteboardStrokePacket packet)
     {
         if (packet.SenderUserId == CurrentUserId) return;
 
         await InvokeAsync(async () =>
         {
-            await JS.InvokeVoidAsync(
-                "lipadInterop.applyRemoteStroke",
-                packet.Action,
-                packet.ColorHex,
-                packet.BrushWidth,
-                packet.Points);
+            try
+            {
+                if (packet.Action == "SyncRequest")
+                {
+                    if (packet.TargetUserId != CurrentUserId) return;
+
+                    var dataUrl = await JS.InvokeAsync<string>("lipadInterop.exportWhiteboardForSync");
+                    await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
+                    {
+                        SenderUserId = CurrentUserId,
+                        TargetUserId = packet.SenderUserId,
+                        Action = "SyncResponse",
+                        ImageDataUrl = dataUrl
+                    });
+                    return;
+                }
+
+                if (packet.Action == "SyncResponse")
+                {
+                    if (packet.TargetUserId != CurrentUserId || string.IsNullOrEmpty(packet.ImageDataUrl)) return;
+
+                    await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", packet.ImageDataUrl);
+                    _syncStatus = "Whiteboard copied successfully!";
+                    StateHasChanged();
+                    return;
+                }
+
+                if (packet.Action == "LoadImage")
+                {
+                    if (!string.IsNullOrEmpty(packet.ImageDataUrl))
+                        await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", packet.ImageDataUrl);
+                    return;
+                }
+
+                await JS.InvokeVoidAsync(
+                    "lipadInterop.applyRemoteStroke",
+                    packet.Action,
+                    packet.ColorHex,
+                    packet.BrushWidth,
+                    packet.Points);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Whiteboard sync error: {ex.Message}");
+            }
         });
     }
 

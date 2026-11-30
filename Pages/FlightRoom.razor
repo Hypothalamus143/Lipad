@@ -175,7 +175,9 @@ else
 
             @* LEFT: SHARED WHITEBOARD *@
             <div>
-                <SharedWhiteboard FlightId="@_flight.Id" CurrentUserId="@_myUserId" />
+               <SharedWhiteboard FlightId="@_flight.Id"
+                  CurrentUserId="@_myUserId"
+                  OnlineCrew="@_presenceList" />
             </div>
 
             @* RIGHT: MANIFEST, AMBIENT AUDIO, CHAT *@
