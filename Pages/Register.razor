@@ -1,0 +1,66 @@
+@page "/register"
+@inject AuthService AuthService
+@inject NavigationManager Nav
+
+<h1>Lipad — Register Pilot Account</h1>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <p style="color: red;">@_error</p>
+}
+
+<EditForm Model="_model" OnValidSubmit="HandleRegisterAsync">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div>
+        <label>Username</label><br />
+        <InputText @bind-Value="_model.Username" placeholder="pilot_juan" />
+        <ValidationMessage For="@(() => _model.Username)" />
+    </div>
+
+    <div>
+        <label>Email</label><br />
+        <InputText @bind-Value="_model.Email" type="email" placeholder="juan@example.com" />
+        <ValidationMessage For="@(() => _model.Email)" />
+    </div>
+
+    <div>
+        <label>Password</label><br />
+        <InputText @bind-Value="_model.Password" type="password" />
+        <ValidationMessage For="@(() => _model.Password)" />
+    </div>
+
+    <div>
+        <label>Confirm Password</label><br />
+        <InputText @bind-Value="_model.ConfirmPassword" type="password" />
+        <ValidationMessage For="@(() => _model.ConfirmPassword)" />
+    </div>
+
+    <br />
+    <button type="submit" disabled="@_isSubmitting">
+        @(_isSubmitting ? "Creating account..." : "Register")
+    </button>
+</EditForm>
+
+<p>Already have an account? <a href="/login">Log in here</a></p>
+
+@code {
+    private readonly UserRegisterModel _model = new();
+    private string? _error;
+    private bool _isSubmitting;
+
+    private async Task HandleRegisterAsync()
+    {
+        _error = null;
+        _isSubmitting = true;
+
+        var (success, error) = await AuthService.RegisterAsync(_model);
+        _isSubmitting = false;
+
+        if (success)
+            Nav.NavigateTo("/");
+        else
+            _error = error;
+    }
+}

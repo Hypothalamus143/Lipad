@@ -1,7 +1,162 @@
 ﻿@page "/"
+@attribute [Authorize]
+@inject AuthService AuthService
+@inject FlightService FlightService
+@inject FlightRouteCatalog RouteCatalog
+@inject NavigationManager Nav
 
-<PageTitle>Home</PageTitle>
+<header style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ccc; padding-bottom: 1rem;">
+    <div>
+        <h1>Lipad Terminal</h1>
+        @if (_profile != null)
+        {
+            <p>
+                Pilot: <strong>@_profile.Username</strong> |
+                Flights Completed: <strong>@_profile.CompletedFlightsCount</strong> |
+                Total Focus: <strong>@_profile.TotalFlightMinutes mins</strong>
+            </p>
+        }
+    </div>
+    <div>
+        <a href="/passes">My Boarding Passes</a> |
+        <button @onclick="HandleLogoutAsync">Log Out</button>
+    </div>
+</header>
 
-<h1>Hello, world!</h1>
+@if (!string.IsNullOrEmpty(_error))
+{
+    <p style="color: red;">@_error</p>
+}
 
-Welcome to your new app.
+<section style="margin-top: 1.5rem;">
+    <h2>Join a Flight</h2>
+    <EditForm Model="_joinModel" OnValidSubmit="HandleJoinFlightAsync">
+        <DataAnnotationsValidator />
+        <InputText Value="@_joinModel.FlightCode"
+                   ValueChanged="@(val => _joinModel.FlightCode = val?.ToUpperInvariant() ?? string.Empty)"
+                   ValueExpression="@(() => _joinModel.FlightCode)"
+                   placeholder="LP-1234" />
+        <button type="submit" disabled="@_isBusy">Board Flight</button>
+        <ValidationMessage For="@(() => _joinModel.FlightCode)" />
+    </EditForm>
+</section>
+
+<hr />
+
+<section style="margin-top: 1.5rem;">
+    <h2>Book a New Study Flight</h2>
+
+    <div style="margin-bottom: 1rem;">
+        <strong>Suggested Routes:</strong><br />
+        @foreach (var preset in RouteCatalog.Presets)
+        {
+            <button type="button"
+                    style="margin: 4px; @(preset.SuggestedMinutes == _createModel.DurationMinutes ? "font-weight:bold; border: 2px solid black;" : "")"
+                    @onclick="() => SelectPreset(preset.SuggestedMinutes)">
+                @preset.SuggestedMinutes m — @preset.OriginCode → @preset.DestinationCode (@preset.DestinationCity) [@preset.FlightClass]
+            </button>
+        }
+    </div>
+
+    <EditForm Model="_createModel" OnValidSubmit="HandleCreateFlightAsync">
+        <DataAnnotationsValidator />
+
+        <div>
+            <label>Study Topic / Goal</label><br />
+            <InputText @bind-Value="_createModel.Topic" placeholder="Calculus Finals Review" />
+            <ValidationMessage For="@(() => _createModel.Topic)" />
+        </div>
+
+        <div>
+            <label>Duration (Minutes: 15–240)</label><br />
+            <InputNumber @bind-Value="_createModel.DurationMinutes" />
+            <ValidationMessage For="@(() => _createModel.DurationMinutes)" />
+        </div>
+
+        <p style="background: #f4f4f4; padding: 0.5rem;">
+            <strong>Assigned Route:</strong> @PreviewRoute.OriginCode → @PreviewRoute.DestinationCode (@PreviewRoute.DestinationCity) |
+            <strong>Distance:</strong> @PreviewRoute.DistanceKm km |
+            <strong>Class:</strong> @PreviewRoute.FlightClass
+        </p>
+
+        <div>
+            <label>Max Passengers (1–20)</label><br />
+            <InputNumber @bind-Value="_createModel.MaxPassengers" />
+            <ValidationMessage For="@(() => _createModel.MaxPassengers)" />
+        </div>
+
+        <div>
+            <label>
+                <InputCheckbox @bind-Value="_createModel.StrictModeEnabled" />
+                Strict Mode (Lock chat during flight)
+            </label>
+        </div>
+
+        <div>
+            <label>
+                <InputCheckbox @bind-Value="_createModel.TurbulenceShakeEnabled" />
+                Turbulence Shake (Shake screen when someone causes a +30s delay)
+            </label>
+        </div>
+
+        <br />
+        <button type="submit" disabled="@_isBusy">
+            @(_isBusy ? "Booking..." : "Book & Open Gate")
+        </button>
+    </EditForm>
+</section>
+
+@code {
+    private Profile? _profile;
+    private readonly JoinFlightModel _joinModel = new();
+    private readonly CreateFlightModel _createModel = new();
+    private string? _error;
+    private bool _isBusy;
+
+    private FlightRoutePreset PreviewRoute =>
+        RouteCatalog.ResolveRouteForDuration(_createModel.DurationMinutes);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _profile = await AuthService.GetCurrentProfileAsync();
+    }
+
+    private void SelectPreset(int minutes)
+    {
+        _createModel.DurationMinutes = minutes;
+    }
+
+    private async Task HandleJoinFlightAsync()
+    {
+        _error = null;
+        _isBusy = true;
+
+        var (flight, error) = await FlightService.JoinFlightAsync(_joinModel.FlightCode);
+        _isBusy = false;
+
+        if (flight != null)
+            Nav.NavigateTo($"/flight/{flight.FlightCode}");
+        else
+            _error = error;
+    }
+
+    private async Task HandleCreateFlightAsync()
+    {
+        _error = null;
+        _isBusy = true;
+
+        var (flight, error) = await FlightService.CreateFlightAsync(_createModel);
+        _isBusy = false;
+
+        if (flight != null)
+            Nav.NavigateTo($"/flight/{flight.FlightCode}");
+        else
+            _error = error;
+    }
+
+    private async Task HandleLogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Nav.NavigateTo("/login");
+    }
+}
