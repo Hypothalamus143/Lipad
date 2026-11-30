@@ -1,0 +1,172 @@
+@inject IJSRuntime JS
+@inject FlightRealtimeService RealtimeService
+@inject WhiteboardService WhiteboardService
+@implements IDisposable
+
+<section style="border: 1px solid #ccc; padding: 1rem;">
+    <h3>Shared Study Whiteboard</h3>
+
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; align-items: center;">
+        <button type="button" @onclick='() => SetToolAsync("Draw", "#1E293B")'>Pen (Black)</button>
+        <button type="button" @onclick='() => SetToolAsync("Draw", "#2563EB")'>Blue</button>
+        <button type="button" @onclick='() => SetToolAsync("Draw", "#DC2626")'>Red</button>
+        <button type="button" @onclick='() => SetToolAsync("Draw", "#16A34A")'>Green</button>
+        <button type="button" @onclick='() => SetToolAsync("Erase", "#FFFFFF")'>Eraser</button>
+
+        <label>
+            Size:
+            <input type="range" min="2" max="12" value="@_brushWidth" @onchange="OnBrushWidthChangedAsync" />
+        </label>
+
+        <button type="button" @onclick="ClearBoardAsync">Clear All</button>
+    </div>
+
+    <canvas id="lipad-whiteboard"
+            width="800"
+            height="420"
+            style="border: 2px solid #333; width: 100%; max-width: 800px; touch-action: none; cursor: crosshair; background: #fff;">
+    </canvas>
+
+    <div style="margin-top: 0.75rem;">
+        <EditForm Model="_saveModel" OnValidSubmit="SaveSnapshotAsync">
+            <DataAnnotationsValidator />
+            <InputText @bind-Value="_saveModel.Title" placeholder="Whiteboard title (e.g. Week 4 Formulas)" />
+            <button type="submit" disabled="@_isSaving">
+                @(_isSaving ? "Saving..." : "Save Snapshot")
+            </button>
+            <ValidationMessage For="@(() => _saveModel.Title)" />
+        </EditForm>
+
+        @if (!string.IsNullOrEmpty(_saveStatus))
+        {
+            <small>@_saveStatus</small>
+        }
+    </div>
+
+    @if (_snapshots.Count > 0)
+    {
+        <div style="margin-top: 1rem;">
+            <strong>Saved Snapshots:</strong>
+            <ul>
+                @foreach (var snap in _snapshots)
+                {
+                    <li>
+                        <a href="@snap.ImageUrl" target="_blank">@snap.Title</a>
+                        <small>(@snap.CreatedAt.ToLocalTime().ToString("h:mm tt"))</small>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid FlightId { get; set; }
+    [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
+
+    private DotNetObjectReference<SharedWhiteboard>? _dotNetRef;
+    private readonly SaveWhiteboardModel _saveModel = new();
+    private List<WhiteboardSnapshot> _snapshots = new();
+    private string _mode = "Draw";
+    private string _color = "#1E293B";
+    private double _brushWidth = 3;
+    private bool _isSaving;
+    private string? _saveStatus;
+
+    protected override async Task OnInitializedAsync()
+    {
+        RealtimeService.OnWhiteboardStrokeReceived += HandleRemoteStroke;
+        _snapshots = await WhiteboardService.GetFlightSnapshotsAsync(FlightId);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("lipadInterop.initWhiteboard", "lipad-whiteboard", _dotNetRef);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnLocalStrokeCaptured(string action, string color, double width, List<StrokePoint> points)
+    {
+        await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
+        {
+            SenderUserId = CurrentUserId,
+            Action = action,
+            ColorHex = color,
+            BrushWidth = width,
+            Points = points
+        });
+    }
+
+    private async void HandleRemoteStroke(WhiteboardStrokePacket packet)
+    {
+        if (packet.SenderUserId == CurrentUserId) return;
+
+        await InvokeAsync(async () =>
+        {
+            await JS.InvokeVoidAsync(
+                "lipadInterop.applyRemoteStroke",
+                packet.Action,
+                packet.ColorHex,
+                packet.BrushWidth,
+                packet.Points);
+        });
+    }
+
+    private async Task SetToolAsync(string mode, string color)
+    {
+        _mode = mode;
+        _color = color;
+        await JS.InvokeVoidAsync("lipadInterop.setWhiteboardTool", _mode, _color, _brushWidth);
+    }
+
+    private async Task OnBrushWidthChangedAsync(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), out var w))
+        {
+            _brushWidth = w;
+            await JS.InvokeVoidAsync("lipadInterop.setWhiteboardTool", _mode, _color, _brushWidth);
+        }
+    }
+
+    private async Task ClearBoardAsync()
+    {
+        await JS.InvokeVoidAsync("lipadInterop.clearWhiteboard");
+        await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
+        {
+            SenderUserId = CurrentUserId,
+            Action = "Clear"
+        });
+    }
+
+    private async Task SaveSnapshotAsync()
+    {
+        _isSaving = true;
+        _saveStatus = null;
+
+        var dataUrl = await JS.InvokeAsync<string>("lipadInterop.exportWhiteboardPng");
+        var (snapshot, error) = await WhiteboardService.SaveSnapshotAsync(FlightId, _saveModel.Title, dataUrl);
+
+        _isSaving = false;
+
+        if (snapshot != null)
+        {
+            _snapshots.Insert(0, snapshot);
+            _saveModel.Title = string.Empty;
+            _saveStatus = "Saved to cloud!";
+        }
+        else
+        {
+            _saveStatus = $"Save failed: {error}";
+        }
+    }
+
+    public void Dispose()
+    {
+        RealtimeService.OnWhiteboardStrokeReceived -= HandleRemoteStroke;
+        _dotNetRef?.Dispose();
+    }
+}

@@ -126,8 +126,8 @@ public class FlightService
             return (currentFlight.ExpectedArrivalAt, currentFlight.TotalDelaySeconds);
 
         var newDelay = currentFlight.TotalDelaySeconds + 30;
-        var baseArrival = currentFlight.ExpectedArrivalAt ?? DateTime.UtcNow;
-        var newArrival = baseArrival.AddSeconds(30);
+        var baseArrivalUtc = currentFlight.ExpectedArrivalAt?.ToUniversalTime() ?? DateTime.UtcNow;
+        var newArrival = baseArrivalUtc.AddSeconds(30);
 
         await _supabase.From<Flight>()
             .Where(f => f.Id == currentFlight.Id)

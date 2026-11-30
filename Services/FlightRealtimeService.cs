@@ -11,6 +11,7 @@ public class FlightRealtimeService : IAsyncDisposable
 {
     private readonly Supabase.Client _supabase;
     private RealtimeChannel? _channel;
+    private RealtimeChannel? _whiteboardChannel;
     private RealtimePresence<PassengerPresenceState>? _presence;
     private RealtimeBroadcast<TurbulenceBroadcast>? _turbulenceBroadcast;
     private RealtimeBroadcast<WhiteboardBroadcast>? _whiteboardBroadcast;
@@ -31,9 +32,9 @@ public class FlightRealtimeService : IAsyncDisposable
     {
         LeaveRoom();
 
+        // --- CHANNEL 1: Flight DB changes, Presence & Turbulence ---
         _channel = _supabase.Realtime.Channel($"flight-{flightId}");
 
-        // 1. Postgres Changes (one-call OnPostgresChange per table)
         _channel.OnPostgresChange((_, change) =>
         {
             var updated = change.Model<Flight>();
@@ -70,7 +71,6 @@ public class FlightRealtimeService : IAsyncDisposable
             Filter = $"flight_id=eq.{flightId}"
         });
 
-        // 2. Presence (Who is live & focusing)
         _presence = _channel.Register<PassengerPresenceState>(myInitialPresence.UserId.ToString());
         _presence.AddPresenceEventHandler(IRealtimePresence.EventType.Sync, (_, _) =>
         {
@@ -81,7 +81,6 @@ public class FlightRealtimeService : IAsyncDisposable
             OnPresenceSynced?.Invoke(list);
         });
 
-        // 3. Broadcast (Turbulence Shake + Whiteboard Strokes)
         _turbulenceBroadcast = _channel.Register<TurbulenceBroadcast>(broadcastSelf: true);
         _turbulenceBroadcast.AddBroadcastEventHandler((_, _) =>
         {
@@ -89,15 +88,20 @@ public class FlightRealtimeService : IAsyncDisposable
             if (packet != null) OnTurbulenceReceived?.Invoke(packet);
         });
 
-        _whiteboardBroadcast = _channel.Register<WhiteboardBroadcast>(broadcastSelf: false);
+        await _channel.Subscribe();
+        await _presence.Track(myInitialPresence);
+
+        // --- CHANNEL 2: Dedicated Collaborative Whiteboard Broadcast ---
+        _whiteboardChannel = _supabase.Realtime.Channel($"whiteboard-{flightId}");
+
+        _whiteboardBroadcast = _whiteboardChannel.Register<WhiteboardBroadcast>(broadcastSelf: false);
         _whiteboardBroadcast.AddBroadcastEventHandler((_, _) =>
         {
             var stroke = _whiteboardBroadcast.Current()?.Payload;
             if (stroke != null) OnWhiteboardStrokeReceived?.Invoke(stroke);
         });
 
-        await _channel.Subscribe();
-        await _presence.Track(myInitialPresence);
+        await _whiteboardChannel.Subscribe();
     }
 
     public async Task UpdatePresenceAsync(PassengerPresenceState state)
@@ -126,6 +130,12 @@ public class FlightRealtimeService : IAsyncDisposable
             _channel = null;
             _presence = null;
             _turbulenceBroadcast = null;
+        }
+
+        if (_whiteboardChannel != null)
+        {
+            _whiteboardChannel.Unsubscribe();
+            _whiteboardChannel = null;
             _whiteboardBroadcast = null;
         }
     }
