@@ -1,0 +1,58 @@
+@page "/snapshots"
+@attribute [Authorize]
+@inject WhiteboardService WhiteboardService
+
+<h1>Saved Whiteboard Archive</h1>
+<p>
+    <a href="/">← Back to Terminal</a> |
+    <a href="/passes">My Boarding Passes</a>
+</p>
+
+@if (_isLoading)
+{
+    <p>Loading saved whiteboards...</p>
+}
+else if (_snapshots.Count == 0)
+{
+    <p>No saved whiteboards yet. Save a snapshot during any flight to keep your study notes here!</p>
+}
+else
+{
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem;">
+        @foreach (var snap in _snapshots)
+        {
+            <article style="border: 1px solid #ccc; padding: 0.75rem;">
+                <a href="@snap.ImageUrl" target="_blank">
+                    <img src="@snap.ImageUrl"
+                         alt="@snap.Title"
+                         style="width: 100%; height: 160px; object-fit: contain; border: 1px solid #eee; background: #fff;" />
+                </a>
+                <h3 style="margin: 0.5rem 0 0.25rem 0;">@snap.Title</h3>
+                @if (snap.FlightInfo != null)
+                {
+                    <div style="font-size: 0.9rem;">
+                        <strong>@snap.FlightInfo.FlightCode</strong> — @snap.FlightInfo.Topic
+                        <small>(@snap.FlightInfo.Status)</small>
+                    </div>
+                }
+                <small style="color: #64748b;">
+                    Saved @snap.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
+                </small>
+                <div style="margin-top: 0.5rem;">
+                    <a href="@snap.ImageUrl" target="_blank">Open Full Image ↗</a>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private List<WhiteboardSnapshot> _snapshots = new();
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _snapshots = await WhiteboardService.GetAllMySnapshotsAsync();
+        _isLoading = false;
+    }
+}

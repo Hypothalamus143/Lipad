@@ -73,4 +73,12 @@ public class WhiteboardService
 
         return response.Models;
     }
+    public async Task<List<WhiteboardSnapshot>> GetAllMySnapshotsAsync()
+    {
+        var response = await _supabase.From<WhiteboardSnapshot>()
+            .Order(s => s.CreatedAt, Ordering.Descending)
+            .Get();
+
+        return response.Models;
+    }
 }

@@ -78,8 +78,13 @@ public class FlightService
             if (existing.Status == PassengerStatuses.BailedOut)
                 return (null, "You abandoned this flight mid-air and forfeited your seat.");
 
+            // Already boarded: allow reconnecting on refresh during Boarding or InFlight
             return (flight, null);
         }
+
+        // New passengers cannot board after takeoff
+        if (flight.Status != FlightStatuses.Boarding)
+            return (null, "Cabin doors are closed—this flight has already departed.");
 
         if (passengers.Count >= flight.MaxPassengers)
             return (null, "This flight is already full.");
@@ -88,6 +93,58 @@ public class FlightService
         await BoardFlightInternalAsync(flight.Id, userId, seat);
 
         return (flight, null);
+    }
+
+    public async Task<(bool BailedOut, DateTime? NewArrivalUtc, int NewTotalDelay)> LeaveOrBailOutAsync(Flight flight)
+    {
+        if (_authService.CurrentUserId is not Guid userId)
+            return (false, flight.ExpectedArrivalAt?.ToUniversalTime(), flight.TotalDelaySeconds);
+
+        if (flight.Status == FlightStatuses.Boarding)
+        {
+            await _supabase.From<FlightPassenger>()
+                .Where(p => p.FlightId == flight.Id && p.UserId == userId)
+                .Delete();
+
+            if (flight.HostUserId == userId)
+            {
+                await _supabase.From<Flight>()
+                    .Where(f => f.Id == flight.Id)
+                    .Set(f => f.Status, FlightStatuses.Cancelled)
+                    .Update();
+            }
+
+            return (false, null, flight.TotalDelaySeconds);
+        }
+
+        if (flight.Status == FlightStatuses.InFlight)
+        {
+            await _supabase.From<FlightPassenger>()
+                .Where(p => p.FlightId == flight.Id && p.UserId == userId)
+                .Set(p => p.Status, PassengerStatuses.BailedOut)
+                .Update();
+
+            // Check if any non-BailedOut passengers remain onboard
+            var remaining = await _supabase.From<FlightPassenger>()
+                .Where(p => p.FlightId == flight.Id && p.Status != PassengerStatuses.BailedOut)
+                .Get();
+
+            if (remaining.Models.Count == 0)
+            {
+                // Last passenger left: close out the flight cleanly
+                await _supabase.From<Flight>()
+                    .Where(f => f.Id == flight.Id)
+                    .Set(f => f.Status, FlightStatuses.Cancelled)
+                    .Update();
+
+                return (false, null, flight.TotalDelaySeconds);
+            }
+
+            var (newArrival, newDelay) = await ApplyGroupDelayAsync(flight);
+            return (true, newArrival, newDelay);
+        }
+
+        return (false, flight.ExpectedArrivalAt?.ToUniversalTime(), flight.TotalDelaySeconds);
     }
 
     public async Task<Flight?> GetFlightByCodeAsync(string code)
@@ -155,43 +212,6 @@ public class FlightService
         }
 
         return (newArrival, newDelay);
-    }
-
-    public async Task<(bool BailedOut, DateTime? NewArrivalUtc, int NewTotalDelay)> LeaveOrBailOutAsync(Flight flight)
-    {
-        if (_authService.CurrentUserId is not Guid userId)
-            return (false, flight.ExpectedArrivalAt?.ToUniversalTime(), flight.TotalDelaySeconds);
-
-        if (flight.Status == FlightStatuses.Boarding)
-        {
-            await _supabase.From<FlightPassenger>()
-                .Where(p => p.FlightId == flight.Id && p.UserId == userId)
-                .Delete();
-
-            // If Captain leaves before takeoff, cancel the gate
-            if (flight.HostUserId == userId)
-            {
-                await _supabase.From<Flight>()
-                    .Where(f => f.Id == flight.Id)
-                    .Set(f => f.Status, FlightStatuses.Cancelled)
-                    .Update();
-            }
-
-            return (false, null, flight.TotalDelaySeconds);
-        }
-
-        if (flight.Status == FlightStatuses.InFlight)
-        {
-            await _supabase.From<FlightPassenger>()
-                .Where(p => p.FlightId == flight.Id && p.UserId == userId)
-                .Set(p => p.Status, PassengerStatuses.BailedOut)
-                .Update();
-
-            var (newArrival, newDelay) = await ApplyGroupDelayAsync(flight);
-            return (true, newArrival, newDelay);
-        }
-
-        return (false, flight.ExpectedArrivalAt?.ToUniversalTime(), flight.TotalDelaySeconds);
     }
 
     public async Task LandFlightAsync(Flight flight)

@@ -7,71 +7,88 @@
     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
         <h3 style="margin: 0;">Shared Study Whiteboard</h3>
 
-        @* --- MANUAL COPY FROM CREW --- *@
-        @if (OtherOnlineCrew.Any())
+        @if (!IsLocked)
         {
-            <div style="display: flex; align-items: center; gap: 0.4rem;">
-                <select @bind="_selectedPeerId">
-                    <option value="">-- Pick teammate --</option>
-                    @foreach (var peer in OtherOnlineCrew)
-                    {
-                        <option value="@peer.UserId">@peer.Username (@peer.SeatNumber)</option>
-                    }
-                </select>
-                <button type="button"
-                        @onclick="RequestPeerSyncAsync"
-                        disabled="@string.IsNullOrEmpty(_selectedPeerId)">
-                    📋 Copy Board
-                </button>
-            </div>
-        }
-        else
-        {
-            <small style="color: #64748b;">No other crew online to copy from.</small>
+            @if (OtherOnlineCrew.Any())
+            {
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                    <select @bind="_selectedPeerId">
+                        <option value="">-- Pick teammate --</option>
+                        @foreach (var peer in OtherOnlineCrew)
+                        {
+                            <option value="@peer.UserId">@peer.Username (@peer.SeatNumber)</option>
+                        }
+                    </select>
+                    <button type="button"
+                            @onclick="RequestPeerSyncAsync"
+                            disabled="@string.IsNullOrEmpty(_selectedPeerId)">
+                        📋 Copy Board
+                    </button>
+                </div>
+            }
+            else
+            {
+                <small style="color: #64748b;">No other crew online to copy from.</small>
+            }
         }
     </div>
 
-    @if (!string.IsNullOrEmpty(_syncStatus))
+    @if (IsLocked)
     {
-        <p style="margin: 0.4rem 0; color: #2563eb;"><small>@_syncStatus</small></p>
+        <div style="background: #f1f5f9; border: 1px solid #94a3b8; padding: 0.6rem; margin: 0.5rem 0;">
+            🔒 <strong>Whiteboard Locked:</strong> Unlocks once the Captain closes the gate and the flight departs.
+        </div>
     }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_syncStatus))
+        {
+            <p style="margin: 0.4rem 0; color: #2563eb;"><small>@_syncStatus</small></p>
+        }
 
-    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; align-items: center;">
-        <button type="button" @onclick='() => SetToolAsync("Draw", "#1E293B")'>Pen (Black)</button>
-        <button type="button" @onclick='() => SetToolAsync("Draw", "#2563EB")'>Blue</button>
-        <button type="button" @onclick='() => SetToolAsync("Draw", "#DC2626")'>Red</button>
-        <button type="button" @onclick='() => SetToolAsync("Draw", "#16A34A")'>Green</button>
-        <button type="button" @onclick='() => SetToolAsync("Erase", "#FFFFFF")'>Eraser</button>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; align-items: center;">
+            <button type="button" @onclick='() => SetToolAsync("Draw", "#1E293B")'>Pen (Black)</button>
+            <button type="button" @onclick='() => SetToolAsync("Draw", "#2563EB")'>Blue</button>
+            <button type="button" @onclick='() => SetToolAsync("Draw", "#DC2626")'>Red</button>
+            <button type="button" @onclick='() => SetToolAsync("Draw", "#16A34A")'>Green</button>
+            <button type="button" @onclick='() => SetToolAsync("Erase", "#FFFFFF")'>Eraser</button>
 
-        <label>
-            Size:
-            <input type="range" min="2" max="12" value="@_brushWidth" @onchange="OnBrushWidthChangedAsync" />
-        </label>
+            <label>
+                Size:
+                <input type="range" min="2" max="12" value="@_brushWidth" @onchange="OnBrushWidthChangedAsync" />
+            </label>
 
-        <button type="button" @onclick="ClearBoardAsync">Clear All</button>
-    </div>
+            <button type="button" @onclick="ClearBoardAsync">Clear All</button>
+        </div>
+    }
 
     <canvas id="lipad-whiteboard"
             width="800"
             height="420"
-            style="border: 2px solid #333; width: 100%; max-width: 800px; touch-action: none; cursor: crosshair; background: #fff;">
+            style="border: 2px solid #333; width: 100%; max-width: 800px; touch-action: none; background: #fff;
+                   cursor: @(IsLocked ? "not-allowed" : "crosshair");
+                   pointer-events: @(IsLocked ? "none" : "auto");
+                   opacity: @(IsLocked ? "0.5" : "1");">
     </canvas>
 
-    <div style="margin-top: 0.75rem;">
-        <EditForm Model="_saveModel" OnValidSubmit="SaveSnapshotAsync">
-            <DataAnnotationsValidator />
-            <InputText @bind-Value="_saveModel.Title" placeholder="Whiteboard title (e.g. Week 4 Formulas)" />
-            <button type="submit" disabled="@_isSaving">
-                @(_isSaving ? "Saving..." : "Save Snapshot")
-            </button>
-            <ValidationMessage For="@(() => _saveModel.Title)" />
-        </EditForm>
+    @if (!IsLocked)
+    {
+        <div style="margin-top: 0.75rem;">
+            <EditForm Model="_saveModel" OnValidSubmit="SaveSnapshotAsync">
+                <DataAnnotationsValidator />
+                <InputText @bind-Value="_saveModel.Title" placeholder="Whiteboard title (e.g. Week 4 Formulas)" />
+                <button type="submit" disabled="@_isSaving">
+                    @(_isSaving ? "Saving..." : "Save Snapshot")
+                </button>
+                <ValidationMessage For="@(() => _saveModel.Title)" />
+            </EditForm>
 
-        @if (!string.IsNullOrEmpty(_saveStatus))
-        {
-            <small>@_saveStatus</small>
-        }
-    </div>
+            @if (!string.IsNullOrEmpty(_saveStatus))
+            {
+                <small>@_saveStatus</small>
+            }
+        </div>
+    }
 
     <div style="margin-top: 1rem;">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -87,11 +104,14 @@
                     <li style="margin-bottom: 0.25rem;">
                         <a href="@snap.ImageUrl" target="_blank">@snap.Title</a>
                         <small>(@snap.CreatedAt.ToLocalTime().ToString("h:mm tt"))</small>
-                        <button type="button"
-                                style="margin-left: 0.5rem;"
-                                @onclick="() => LoadSnapshotAsync(snap)">
-                            Load onto Board
-                        </button>
+                        @if (!IsLocked)
+                        {
+                            <button type="button"
+                                    style="margin-left: 0.5rem;"
+                                    @onclick="() => LoadSnapshotAsync(snap)">
+                                Load onto Board
+                            </button>
+                        }
                     </li>
                 }
             </ul>
@@ -103,6 +123,7 @@
     [Parameter, EditorRequired] public Guid FlightId { get; set; }
     [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
     [Parameter] public List<PassengerPresenceState> OnlineCrew { get; set; } = new();
+    [Parameter] public bool IsLocked { get; set; }
 
     private IEnumerable<PassengerPresenceState> OtherOnlineCrew =>
         OnlineCrew.Where(p => p.UserId != CurrentUserId).GroupBy(p => p.UserId).Select(g => g.First());
@@ -136,6 +157,8 @@
     [JSInvokable]
     public async Task OnLocalStrokeCaptured(string action, string color, double width, List<StrokePoint> points)
     {
+        if (IsLocked) return;
+
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
             SenderUserId = CurrentUserId,
@@ -148,7 +171,7 @@
 
     private async Task RequestPeerSyncAsync()
     {
-        if (!Guid.TryParse(_selectedPeerId, out var targetId)) return;
+        if (IsLocked || !Guid.TryParse(_selectedPeerId, out var targetId)) return;
 
         _syncStatus = "Requesting whiteboard from teammate...";
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
@@ -161,6 +184,8 @@
 
     private async Task LoadSnapshotAsync(WhiteboardSnapshot snap)
     {
+        if (IsLocked) return;
+
         await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", snap.ImageUrl);
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
@@ -248,6 +273,8 @@
 
     private async Task ClearBoardAsync()
     {
+        if (IsLocked) return;
+
         await JS.InvokeVoidAsync("lipadInterop.clearWhiteboard");
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
@@ -258,6 +285,8 @@
 
     private async Task SaveSnapshotAsync()
     {
+        if (IsLocked) return;
+
         _isSaving = true;
         _saveStatus = null;
 

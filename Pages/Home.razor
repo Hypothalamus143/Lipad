@@ -18,9 +18,10 @@
         }
     </div>
     <div>
-        <a href="/passes">My Boarding Passes</a> |
-        <button @onclick="HandleLogoutAsync">Log Out</button>
-    </div>
+    <a href="/passes">My Boarding Passes</a> |
+        <a href="/snapshots">Whiteboard Archive</a> |
+    <button @onclick="HandleLogoutAsync">Log Out</button>
+</div>
 </header>
 
 @if (!string.IsNullOrEmpty(_error))
