@@ -10,20 +10,6 @@
 @inject NavigationManager Nav
 @implements IAsyncDisposable
 
-<style>
-    @@keyframes lipad-shake {
-        0%, 100% { transform: translate(0, 0); }
-        20% { transform: translate(-6px, 3px); }
-        40% { transform: translate(6px, -3px); }
-        60% { transform: translate(-4px, -2px); }
-        80% { transform: translate(4px, 2px); }
-    }
-    .turbulence-active {
-        animation: lipad-shake 0.4s ease-in-out 5;
-        border: 3px solid #dc2626 !important;
-    }
-</style>
-
 @if (_isLoading)
 {
     <p>Boarding flight @FlightCode...</p>
@@ -292,6 +278,9 @@ else
     private bool _hasTriggeredLanding;
     private bool _confirmBailOut;
     private bool _isLeaving;
+    private bool _pendingReturnShake;
+    private bool _turbulenceShakeEnabled;
+    private int _lastShakenDelaySeconds;
 
     private PeriodicTimer? _periodicTimer;
     private CancellationTokenSource _timerCts = new();
@@ -316,6 +305,8 @@ else
         }
 
         _flight = flight;
+        _turbulenceShakeEnabled = _flight.TurbulenceShakeEnabled;
+        _lastShakenDelaySeconds = _flight.TotalDelaySeconds;
         _passengers = await FlightService.GetPassengersAsync(_flight.Id);
         _messages = await FlightService.GetMessagesAsync(_flight.Id);
         _mySeat = _passengers.FirstOrDefault(p => p.UserId == _myUserId)?.SeatNumber ?? "1A";
@@ -445,15 +436,26 @@ else
         _flight.TotalDelaySeconds = newTotalDelay;
 
         var username = _myProfile?.Username ?? "A passenger";
-        await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
+        _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
+        _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
+        _pendingReturnShake = true; // Shake when tab-switcher returns
+
+        try
         {
-            TriggeredByUserId = _myUserId,
-            TriggeredByUsername = username,
-            SecondsAdded = 30,
-            NewTotalDelaySeconds = newTotalDelay,
-            NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
-            OccurredAtUtc = DateTime.UtcNow
-        });
+            await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
+            {
+                TriggeredByUserId = _myUserId,
+                TriggeredByUsername = username,
+                SecondsAdded = 30,
+                NewTotalDelaySeconds = newTotalDelay,
+                NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
+                OccurredAtUtc = DateTime.UtcNow
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Broadcast turbulence warning: {ex.Message}");
+        }
 
         await FlightService.SendSystemMessageAsync(
             _flight.Id,
@@ -464,20 +466,33 @@ else
     {
         _ = InvokeAsync(async () =>
         {
-            var status = DistractionService.State.IsTabActive
-                ? (_flight?.Status == FlightStatuses.InFlight ? "Focusing" : "Ready")
-                : "AwayWarning";
-
-            await RealtimeService.UpdatePresenceAsync(new PassengerPresenceState
+            if (DistractionService.State.IsTabActive && _pendingReturnShake)
             {
-                UserId = _myUserId,
-                Username = _myProfile?.Username ?? "Passenger",
-                SeatNumber = _mySeat,
-                LiveStatus = status,
-                UpdatedAtUtc = DateTime.UtcNow
-            });
+                _pendingReturnShake = false;
+                _ = TriggerShakeAsync();
+            }
 
             StateHasChanged();
+
+            try
+            {
+                var status = DistractionService.State.IsTabActive
+                    ? (_flight?.Status == FlightStatuses.InFlight ? "Focusing" : "Ready")
+                    : "AwayWarning";
+
+                await RealtimeService.UpdatePresenceAsync(new PassengerPresenceState
+                {
+                    UserId = _myUserId,
+                    Username = _myProfile?.Username ?? "Passenger",
+                    SeatNumber = _mySeat,
+                    LiveStatus = status,
+                    UpdatedAtUtc = DateTime.UtcNow
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Presence update warning: {ex.Message}");
+            }
         });
     }
 
@@ -488,32 +503,98 @@ else
             var previousStatus = _flight?.Status;
             _flight = updated;
 
+            if (updated.TotalDelaySeconds > _lastShakenDelaySeconds)
+            {
+                _lastShakenDelaySeconds = updated.TotalDelaySeconds;
+                _turbulenceBanner ??= $"Turbulence hit! (+30s added to flight)";
+                _ = TriggerShakeAsync();
+            }
+
             if (previousStatus == FlightStatuses.Boarding && updated.Status == FlightStatuses.InFlight)
             {
                 await DistractionService.StartMonitoringAsync();
                 await RealtimeService.UpdatePresenceAsync(new PassengerPresenceState
                 {
-                    UserId = _myUserId,
-                    Username = _myProfile?.Username ?? "Passenger",
-                    SeatNumber = _mySeat,
-                    LiveStatus = "Focusing",
-                    UpdatedAtUtc = DateTime.UtcNow
-                });
-            }
-            else if (updated.Status == FlightStatuses.Landed && !_hasTriggeredLanding)
-            {
-                _hasTriggeredLanding = true;
-                await CompleteFlightAsync();
-            }
-            else if (updated.Status == FlightStatuses.Cancelled)
-            {
-                await DistractionService.StopMonitoringAsync();
-            }
+                UserId = _myUserId,
+                Username = _myProfile?.Username ?? "Passenger",
+                SeatNumber = _mySeat,
+                LiveStatus = "Focusing",
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+        }
+        else if (updated.Status == FlightStatuses.Landed && !_hasTriggeredLanding)
+        {
+            _hasTriggeredLanding = true;
+            await CompleteFlightAsync();
+        }
+        else if (updated.Status == FlightStatuses.Cancelled)
+        {
+            await DistractionService.StopMonitoringAsync();
+        }
 
+        StateHasChanged();
+    });
+}
+
+private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
+{
+    _ = InvokeAsync(() =>
+    {
+        if (_flight != null)
+        {
+            _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
+            _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
+        }
+
+        _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
+
+        if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
+        {
+            _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
+            _ = TriggerShakeAsync();
+        }
+        else
+        {
             StateHasChanged();
+        }
+    });
+}
+
+private async Task TriggerShakeAsync()
+{
+    if (!_turbulenceShakeEnabled) return;
+
+    _isShaking = false;
+    StateHasChanged();
+    await Task.Delay(30);
+
+    _isShaking = true;
+    StateHasChanged();
+    await Task.Delay(2300);
+
+    _isShaking = false;
+    StateHasChanged();
+}
+
+    private void HandleMessageInserted(FlightMessage msg)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (_messages.All(m => m.Id != msg.Id))
+            {
+                _messages.Add(msg);
+
+                if (msg.MessageType == MessageTypes.SystemAlert &&
+                    (msg.Content.Contains("Turbulence") || msg.Content.Contains("bailed out")))
+                {
+                    _turbulenceBanner = msg.Content;
+                }
+
+                StateHasChanged();
+            }
         });
     }
-
+    
     private void HandlePassengerChanged(FlightPassenger changed)
     {
         _ = InvokeAsync(async () =>
@@ -526,47 +607,11 @@ else
         });
     }
 
-    private void HandleMessageInserted(FlightMessage msg)
-    {
-        _ = InvokeAsync(() =>
-        {
-            if (_messages.All(m => m.Id != msg.Id))
-            {
-                _messages.Add(msg);
-                StateHasChanged();
-            }
-        });
-    }
-
     private void HandlePresenceSynced(List<PassengerPresenceState> list)
     {
         _ = InvokeAsync(() =>
         {
             _presenceList = list;
-            StateHasChanged();
-        });
-    }
-
-    private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
-    {
-        _ = InvokeAsync(async () =>
-        {
-            if (_flight != null)
-            {
-                _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
-                _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
-            }
-
-            _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
-
-            if (_flight?.TurbulenceShakeEnabled == true)
-            {
-                _isShaking = true;
-                StateHasChanged();
-                await Task.Delay(2200);
-                _isShaking = false;
-            }
-
             StateHasChanged();
         });
     }
