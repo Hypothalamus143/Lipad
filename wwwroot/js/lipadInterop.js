@@ -1,21 +1,50 @@
 window.lipadInterop = {
     _visibilityHandler: null,
+    _blurHandler: null,
+    _focusHandler: null,
+    _focusTimer: null,
+    _lastActiveState: true,
     _audioPlayers: {},
     _wb: null,
 
-    // --- TAB VISIBILITY (Distraction Mode) ---
+    // --- TAB & WINDOW VISIBILITY (Distraction Mode) ---
     registerVisibilityListener: function (dotNetRef) {
         this.unregisterVisibilityListener();
-        this._visibilityHandler = () => {
-            dotNetRef.invokeMethodAsync('OnBrowserVisibilityChanged', document.visibilityState === 'visible');
+        this._lastActiveState = (document.visibilityState === 'visible') && document.hasFocus();
+
+        const evaluateFocus = () => {
+            clearTimeout(this._focusTimer);
+            this._focusTimer = setTimeout(() => {
+                const isActive = (document.visibilityState === 'visible') && document.hasFocus();
+                if (isActive !== this._lastActiveState) {
+                    this._lastActiveState = isActive;
+                    dotNetRef.invokeMethodAsync('OnBrowserVisibilityChanged', isActive);
+                }
+            }, 50);
         };
+
+        this._visibilityHandler = evaluateFocus;
+        this._blurHandler = evaluateFocus;
+        this._focusHandler = evaluateFocus;
+
         document.addEventListener('visibilitychange', this._visibilityHandler);
+        window.addEventListener('blur', this._blurHandler);
+        window.addEventListener('focus', this._focusHandler);
     },
 
     unregisterVisibilityListener: function () {
+        clearTimeout(this._focusTimer);
         if (this._visibilityHandler) {
             document.removeEventListener('visibilitychange', this._visibilityHandler);
             this._visibilityHandler = null;
+        }
+        if (this._blurHandler) {
+            window.removeEventListener('blur', this._blurHandler);
+            this._blurHandler = null;
+        }
+        if (this._focusHandler) {
+            window.removeEventListener('focus', this._focusHandler);
+            this._focusHandler = null;
         }
     },
 
@@ -187,18 +216,16 @@ window.lipadInterop = {
         return this._wb.canvas.toDataURL('image/png');
     },
 
-    // Compressed WebP for fast peer-to-peer sync over Broadcast
     exportWhiteboardForSync: function () {
         if (!this._wb) return '';
         return this._wb.canvas.toDataURL('image/webp', 0.8);
     },
 
-    // Paints a synced base64 data URL or a Supabase Storage snapshot URL onto the canvas
     drawImageUrl: function (imageUrl) {
         if (!this._wb || !imageUrl) return;
         const { ctx, canvas } = this._wb;
         const img = new Image();
-        img.crossOrigin = 'anonymous'; // Prevents canvas tainting from Supabase Storage URLs
+        img.crossOrigin = 'anonymous';
         img.onload = () => {
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, canvas.width, canvas.height);

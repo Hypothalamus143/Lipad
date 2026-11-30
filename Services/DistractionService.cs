@@ -36,6 +36,7 @@ public class DistractionService : IAsyncDisposable
     {
         IsMonitoring = false;
         _graceCts?.Cancel();
+        State.IsInGracePeriod = false;
         await _js.InvokeVoidAsync("lipadInterop.unregisterVisibilityListener");
         _dotNetRef?.Dispose();
         _dotNetRef = null;
@@ -44,7 +45,7 @@ public class DistractionService : IAsyncDisposable
     [JSInvokable]
     public void OnBrowserVisibilityChanged(bool isVisible)
     {
-        if (!IsMonitoring) return;
+        if (!IsMonitoring || State.IsTabActive == isVisible) return;
 
         State.IsTabActive = isVisible;
 
