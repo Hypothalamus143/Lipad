@@ -32,6 +32,9 @@ public class FlightRealtimeService : IAsyncDisposable
     {
         LeaveRoom();
 
+        // Ensure underlying WebSocket is connected
+        await _supabase.Realtime.ConnectAsync();
+
         // --- CHANNEL 1: Flight DB changes, Presence & Turbulence ---
         _channel = _supabase.Realtime.Channel($"flight-{flightId}");
 
@@ -102,6 +105,20 @@ public class FlightRealtimeService : IAsyncDisposable
         });
 
         await _whiteboardChannel.Subscribe();
+    }
+
+    public async Task EnsureSocketConnectedAsync(PassengerPresenceState currentPresence)
+    {
+        try
+        {
+            await _supabase.Realtime.ConnectAsync();
+            if (_presence != null)
+                await _presence.Track(currentPresence);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Realtime reconnect warning: {ex.Message}");
+        }
     }
 
     public async Task UpdatePresenceAsync(PassengerPresenceState state)

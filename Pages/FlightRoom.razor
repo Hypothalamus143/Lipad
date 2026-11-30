@@ -62,7 +62,7 @@ else
 
         @* --- FLIGHT HEADER & ROUTE PROGRESS --- *@
         <header style="border-bottom: 2px solid #333; padding-bottom: 1rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
                 <div>
                     <h1>Flight @_flight.FlightCode — @_flight.Topic</h1>
                     <p>
@@ -71,7 +71,11 @@ else
                         Status: <strong>@_flight.Status</strong>
                     </p>
                 </div>
-                <div>
+                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <button type="button" @onclick="HandleManualSyncAsync" disabled="@_isSyncing" title="Sync latest room state without refreshing">
+                        @(_isSyncing ? "Syncing..." : "↻ Sync")
+                    </button>
+
                     @if (_flight.Status == FlightStatuses.Boarding)
                     {
                         <button type="button" @onclick="HandleLeaveGateAsync" disabled="@_isLeaving">
@@ -161,10 +165,10 @@ else
 
             @* LEFT: SHARED WHITEBOARD *@
             <div>
-               <SharedWhiteboard FlightId="@_flight.Id"
-                  CurrentUserId="@_myUserId"
-                  OnlineCrew="@_presenceList"
-                  IsLocked="@(_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.Cancelled)" />
+                <SharedWhiteboard FlightId="@_flight.Id"
+                                  CurrentUserId="@_myUserId"
+                                  OnlineCrew="@_presenceList"
+                                  IsLocked="@(_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.Cancelled)" />
             </div>
 
             @* RIGHT: MANIFEST, AMBIENT AUDIO, CHAT *@
@@ -281,6 +285,8 @@ else
     private bool _pendingReturnShake;
     private bool _turbulenceShakeEnabled;
     private int _lastShakenDelaySeconds;
+    private bool _isSyncing;
+    private int _tickCount;
 
     private PeriodicTimer? _periodicTimer;
     private CancellationTokenSource _timerCts = new();
@@ -307,6 +313,7 @@ else
         _flight = flight;
         _turbulenceShakeEnabled = _flight.TurbulenceShakeEnabled;
         _lastShakenDelaySeconds = _flight.TotalDelaySeconds;
+
         _passengers = await FlightService.GetPassengersAsync(_flight.Id);
         _messages = await FlightService.GetMessagesAsync(_flight.Id);
         _mySeat = _passengers.FirstOrDefault(p => p.UserId == _myUserId)?.SeatNumber ?? "1A";
@@ -318,14 +325,10 @@ else
         RealtimeService.OnPresenceSynced += HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived += HandleTurbulenceReceived;
 
-        await RealtimeService.JoinRoomAsync(_flight.Id, new PassengerPresenceState
-        {
-            UserId = _myUserId,
-            Username = _myProfile?.Username ?? "Passenger",
-            SeatNumber = _mySeat,
-            LiveStatus = _flight.Status == FlightStatuses.InFlight ? "Focusing" : "Ready",
-            UpdatedAtUtc = DateTime.UtcNow
-        });
+        await RealtimeService.JoinRoomAsync(_flight.Id, BuildMyPresence());
+
+        // Close the ~500ms load-vs-subscribe blind spot
+        await SyncRoomStateFromServerAsync();
 
         // Hook up Distraction Monitor
         DistractionService.OnStateChanged += HandleDistractionStateChanged;
@@ -345,6 +348,55 @@ else
         _ = RunFlightTimerLoopAsync();
     }
 
+    private PassengerPresenceState BuildMyPresence()
+    {
+        var liveStatus = !DistractionService.State.IsTabActive
+            ? "AwayWarning"
+            : (_flight?.Status == FlightStatuses.InFlight ? "Focusing" : "Ready");
+
+        return new PassengerPresenceState
+        {
+            UserId = _myUserId,
+            Username = _myProfile?.Username ?? "Passenger",
+            SeatNumber = _mySeat,
+            LiveStatus = liveStatus,
+            UpdatedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    private async Task SyncRoomStateFromServerAsync()
+    {
+        if (_flight == null || _isSyncing) return;
+        _isSyncing = true;
+
+        try
+        {
+            var latestFlight = await FlightService.GetFlightByCodeAsync(_flight.FlightCode);
+            if (latestFlight != null)
+            {
+                await ApplyLatestFlightStateAsync(latestFlight);
+            }
+
+            _passengers = await FlightService.GetPassengersAsync(_flight.Id);
+            _messages = await FlightService.GetMessagesAsync(_flight.Id);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Sync warning: {ex.Message}");
+        }
+        finally
+        {
+            _isSyncing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task HandleManualSyncAsync()
+    {
+        await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence());
+        await SyncRoomStateFromServerAsync();
+    }
+
     private async Task RunFlightTimerLoopAsync()
     {
         _periodicTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -352,7 +404,19 @@ else
         {
             while (await _periodicTimer.WaitForNextTickAsync(_timerCts.Token))
             {
-                if (_flight == null || _flight.Status != FlightStatuses.InFlight) continue;
+                if (_flight == null) continue;
+
+                _tickCount++;
+
+                // Lightweight 15-second fallback sync while active on tab
+                if (_tickCount % 15 == 0 &&
+                    DistractionService.State.IsTabActive &&
+                    (_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.InFlight))
+                {
+                    await SyncRoomStateFromServerAsync();
+                }
+
+                if (_flight.Status != FlightStatuses.InFlight) continue;
                 if (_flight.ActualDepartureAt == null || _flight.ExpectedArrivalAt == null) continue;
 
                 var now = DateTime.UtcNow;
@@ -438,7 +502,7 @@ else
         var username = _myProfile?.Username ?? "A passenger";
         _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
         _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
-        _pendingReturnShake = true; // Shake when tab-switcher returns
+        _pendingReturnShake = true;
 
         try
         {
@@ -466,32 +530,22 @@ else
     {
         _ = InvokeAsync(async () =>
         {
-            if (DistractionService.State.IsTabActive && _pendingReturnShake)
+            if (DistractionService.State.IsTabActive)
             {
-                _pendingReturnShake = false;
-                _ = TriggerShakeAsync();
-            }
-
-            StateHasChanged();
-
-            try
-            {
-                var status = DistractionService.State.IsTabActive
-                    ? (_flight?.Status == FlightStatuses.InFlight ? "Focusing" : "Ready")
-                    : "AwayWarning";
-
-                await RealtimeService.UpdatePresenceAsync(new PassengerPresenceState
+                if (_pendingReturnShake)
                 {
-                    UserId = _myUserId,
-                    Username = _myProfile?.Username ?? "Passenger",
-                    SeatNumber = _mySeat,
-                    LiveStatus = status,
-                    UpdatedAtUtc = DateTime.UtcNow
-                });
+                    _pendingReturnShake = false;
+                    _ = TriggerShakeAsync();
+                }
+
+                // Catch up on any events missed while tab was asleep/hidden
+                await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence());
+                await SyncRoomStateFromServerAsync();
             }
-            catch (Exception ex)
+            else
             {
-                Console.WriteLine($"Presence update warning: {ex.Message}");
+                StateHasChanged();
+                await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
             }
         });
     }
@@ -500,27 +554,27 @@ else
     {
         _ = InvokeAsync(async () =>
         {
-            var previousStatus = _flight?.Status;
-            _flight = updated;
+            await ApplyLatestFlightStateAsync(updated);
+            StateHasChanged();
+        });
+    }
 
-            if (updated.TotalDelaySeconds > _lastShakenDelaySeconds)
-            {
-                _lastShakenDelaySeconds = updated.TotalDelaySeconds;
-                _turbulenceBanner ??= $"Turbulence hit! (+30s added to flight)";
-                _ = TriggerShakeAsync();
-            }
+    private async Task ApplyLatestFlightStateAsync(Flight updated)
+    {
+        var previousStatus = _flight?.Status;
+        _flight = updated;
 
-            if (previousStatus == FlightStatuses.Boarding && updated.Status == FlightStatuses.InFlight)
-            {
-                await DistractionService.StartMonitoringAsync();
-                await RealtimeService.UpdatePresenceAsync(new PassengerPresenceState
-                {
-                UserId = _myUserId,
-                Username = _myProfile?.Username ?? "Passenger",
-                SeatNumber = _mySeat,
-                LiveStatus = "Focusing",
-                UpdatedAtUtc = DateTime.UtcNow
-            });
+        if (updated.TotalDelaySeconds > _lastShakenDelaySeconds)
+        {
+            _lastShakenDelaySeconds = updated.TotalDelaySeconds;
+            _turbulenceBanner ??= "Turbulence hit! (+30s added to flight)";
+            _ = TriggerShakeAsync();
+        }
+
+        if (previousStatus == FlightStatuses.Boarding && updated.Status == FlightStatuses.InFlight)
+        {
+            await DistractionService.StartMonitoringAsync();
+            await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
         }
         else if (updated.Status == FlightStatuses.Landed && !_hasTriggeredLanding)
         {
@@ -531,50 +585,19 @@ else
         {
             await DistractionService.StopMonitoringAsync();
         }
+    }
 
-        StateHasChanged();
-    });
-}
-
-private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
-{
-    _ = InvokeAsync(() =>
+    private void HandlePassengerChanged(FlightPassenger changed)
     {
-        if (_flight != null)
+        _ = InvokeAsync(async () =>
         {
-            _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
-            _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
-        }
-
-        _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
-
-        if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
-        {
-            _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
-            _ = TriggerShakeAsync();
-        }
-        else
-        {
-            StateHasChanged();
-        }
-    });
-}
-
-private async Task TriggerShakeAsync()
-{
-    if (!_turbulenceShakeEnabled) return;
-
-    _isShaking = false;
-    StateHasChanged();
-    await Task.Delay(30);
-
-    _isShaking = true;
-    StateHasChanged();
-    await Task.Delay(2300);
-
-    _isShaking = false;
-    StateHasChanged();
-}
+            if (_flight != null)
+            {
+                _passengers = await FlightService.GetPassengersAsync(_flight.Id);
+                StateHasChanged();
+            }
+        });
+    }
 
     private void HandleMessageInserted(FlightMessage msg)
     {
@@ -594,18 +617,6 @@ private async Task TriggerShakeAsync()
             }
         });
     }
-    
-    private void HandlePassengerChanged(FlightPassenger changed)
-    {
-        _ = InvokeAsync(async () =>
-        {
-            if (_flight != null)
-            {
-                _passengers = await FlightService.GetPassengersAsync(_flight.Id);
-                StateHasChanged();
-            }
-        });
-    }
 
     private void HandlePresenceSynced(List<PassengerPresenceState> list)
     {
@@ -614,6 +625,46 @@ private async Task TriggerShakeAsync()
             _presenceList = list;
             StateHasChanged();
         });
+    }
+
+    private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (_flight != null)
+            {
+                _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
+                _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
+            }
+
+            _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
+
+            if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
+            {
+                _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
+                _ = TriggerShakeAsync();
+            }
+            else
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task TriggerShakeAsync()
+    {
+        if (!_turbulenceShakeEnabled) return;
+
+        _isShaking = false;
+        StateHasChanged();
+        await Task.Delay(30);
+
+        _isShaking = true;
+        StateHasChanged();
+        await Task.Delay(2300);
+
+        _isShaking = false;
+        StateHasChanged();
     }
 
     private async Task SendChatAsync()
