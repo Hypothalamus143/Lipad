@@ -1,0 +1,51 @@
+@page "/passes"
+@attribute [Authorize]
+@inject BoardingPassService BoardingPassService
+
+<h1>My Boarding Passes</h1>
+<p><a href="/">← Back to Terminal</a></p>
+
+@if (_isLoading)
+{
+    <p>Loading your flight log...</p>
+}
+else if (_passes.Count == 0)
+{
+    <p>No boarding passes yet. Complete a flight to earn your first one!</p>
+}
+else
+{
+    <div style="display: grid; gap: 1rem;">
+        @foreach (var pass in _passes)
+        {
+            <article style="border: 2px dashed #333; padding: 1rem;">
+                <div>
+                    <strong>@pass.PassNumber</strong> —
+                    <span>@pass.OriginCode → @pass.DestinationCode</span>
+                    (<em>@pass.FlightClass</em>)
+                </div>
+                <div>Topic: @pass.Topic</div>
+                <div>
+                    Focus: @pass.PlannedDurationMinutes min |
+                    Group Delay: +@pass.GroupDelaySeconds sec |
+                    Result:
+                    <strong style="color: @(pass.LandingGrade == LandingGrades.Smooth ? "green" : "orange");">
+                        @pass.LandingGrade
+                    </strong>
+                </div>
+                <small>Landed: @pass.IssuedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")</small>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private List<BoardingPass> _passes = new();
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _passes = await BoardingPassService.GetMyBoardingPassesAsync();
+        _isLoading = false;
+    }
+}
