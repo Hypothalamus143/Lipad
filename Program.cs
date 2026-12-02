@@ -41,6 +41,7 @@ builder.Services.AddScoped<FlightRealtimeService>();
 builder.Services.AddScoped<WhiteboardService>();
 builder.Services.AddScoped<DistractionService>();
 builder.Services.AddScoped<AmbientAudioService>();
+builder.Services.AddScoped<VoiceService>();
 var host = builder.Build();
 
 // Initialize Supabase (restores saved session & connects Realtime WebSocket)

@@ -17,6 +17,12 @@ public class PassengerPresenceState : BasePresence
     [JsonProperty("liveStatus")]
     public string LiveStatus { get; set; } = "Ready";
 
+    [JsonProperty("inVoice")]
+    public bool InVoice { get; set; }
+
+    [JsonProperty("isMuted")]
+    public bool IsMuted { get; set; } = true;
+
     [JsonProperty("updatedAtUtc")]
     public DateTime UpdatedAtUtc { get; set; }
 }

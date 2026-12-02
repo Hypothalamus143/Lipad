@@ -7,6 +7,7 @@
 @inject BoardingPassService BoardingPassService
 @inject DistractionService DistractionService
 @inject AmbientAudioService AudioService
+@inject VoiceService VoiceService
 @inject NavigationManager Nav
 @implements IAsyncDisposable
 
@@ -256,7 +257,49 @@ else
 
                 @* RIGHT (1 col): MANIFEST, AUDIO, CHAT *@
                 <div class="space-y-5">
+                    @* Cabin Intercom (Audio-Only Voice) *@
+                    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div class="mb-2 flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-slate-900">🎙️ Cabin Intercom</h3>
+                            @if (IsVoiceLocked)
+                            {
+                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    🔒 Strict Mute
+                                </span>
+                            }
+                        </div>
 
+                        @if (!string.IsNullOrEmpty(VoiceService.Error))
+                        {
+                            <p class="mb-2 text-xs font-medium text-rose-600">@VoiceService.Error</p>
+                        }
+
+                        @if (!VoiceService.IsInVoice)
+                        {
+                            <button type="button"
+                                    @onclick="HandleJoinVoiceAsync"
+                                    disabled="@VoiceService.IsBusy"
+                                    class="w-full cursor-pointer rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50">
+                                @(VoiceService.IsBusy ? "Connecting mic..." : "🎙️ Join Voice (Muted)")
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="flex gap-2">
+                                <button type="button"
+                                        @onclick="HandleToggleMuteAsync"
+                                        disabled="@IsVoiceLocked"
+                                        class="flex-1 cursor-pointer rounded-xl px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 @(VoiceService.IsMuted ? "bg-amber-100 text-amber-900 hover:bg-amber-200" : "bg-emerald-600 text-white hover:bg-emerald-700")">
+                                    @(IsVoiceLocked ? "🔒 Muted (Strict)" : (VoiceService.IsMuted ? "🔇 Muted — Tap to Talk" : "🎙️ Mic Live — Tap to Mute"))
+                                </button>
+                                <button type="button"
+                                        @onclick="HandleLeaveVoiceAsync"
+                                        class="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                                    Leave
+                                </button>
+                            </div>
+                        }
+                    </section>
                     @* Passenger Manifest *@
                     <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                         <div class="mb-3 flex items-center justify-between">
@@ -294,6 +337,17 @@ else
                                     <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold @GetPresenceBadgeClass(statusLabel)">
                                         @statusLabel
                                     </span>
+                                    <div class="flex shrink-0 items-center gap-1.5">
+                                    @if (live?.InVoice == true)
+                                    {
+                                        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold @(live.IsMuted ? "bg-slate-200 text-slate-600" : "bg-emerald-100 text-emerald-700")">
+                                            @(live.IsMuted ? "🔇" : "🎙️")
+                                        </span>
+                                    }
+                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-bold @GetPresenceBadgeClass(statusLabel)">
+                                        @statusLabel
+                                    </span>
+                                </div>
                                 </li>
                             }
                         </ul>
@@ -412,6 +466,8 @@ else
     private int _bannerDelaySeconds;
     private bool _isSyncing;
     private int _tickCount;
+    private bool IsVoiceLocked =>
+    _flight?.Status == FlightStatuses.InFlight && _flight.StrictModeEnabled;
 
     private PeriodicTimer? _periodicTimer;
     private CancellationTokenSource _timerCts = new();
@@ -449,6 +505,7 @@ else
         RealtimeService.OnMessageInserted += HandleMessageInserted;
         RealtimeService.OnPresenceSynced += HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived += HandleTurbulenceReceived;
+        RealtimeService.OnVoiceSignalReceived += HandleVoiceSignalReceived;
 
         await RealtimeService.JoinRoomAsync(_flight.Id, BuildMyPresence());
         await SyncRoomStateFromServerAsync();
@@ -482,6 +539,8 @@ else
             Username = _myProfile?.Username ?? "Passenger",
             SeatNumber = _mySeat,
             LiveStatus = liveStatus,
+            InVoice = VoiceService.IsInVoice,
+            IsMuted = VoiceService.IsMuted,
             UpdatedAtUtc = DateTime.UtcNow
         };
     }
@@ -714,6 +773,11 @@ else
 
         if (previousStatus == FlightStatuses.Boarding && updated.Status == FlightStatuses.InFlight)
         {
+            if (updated.StrictModeEnabled && VoiceService.IsInVoice && !VoiceService.IsMuted)
+            {
+                await VoiceService.SetMutedAsync(true);
+            }
+
             await DistractionService.StartMonitoringAsync();
             await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
         }
@@ -867,6 +931,8 @@ else
         RealtimeService.OnMessageInserted -= HandleMessageInserted;
         RealtimeService.OnPresenceSynced -= HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived -= HandleTurbulenceReceived;
+        RealtimeService.OnVoiceSignalReceived -= HandleVoiceSignalReceived;
+        await VoiceService.LeaveVoiceAsync();
 
         DistractionService.OnStateChanged -= HandleDistractionStateChanged;
         DistractionService.OnPenaltyTriggered -= HandlePenaltyTriggeredAsync;
@@ -874,5 +940,33 @@ else
         await DistractionService.StopMonitoringAsync();
         await AudioService.StopAllAsync();
         RealtimeService.LeaveRoom();
+    }
+    private void HandleVoiceSignalReceived(VoiceSignalPacket packet)
+{
+    _ = InvokeAsync(async () =>
+    {
+        await VoiceService.HandleSignalAsync(packet);
+    });
+}
+
+    private async Task HandleJoinVoiceAsync()
+    {
+        if (await VoiceService.JoinVoiceAsync(_myUserId))
+        {
+            await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
+        }
+    }
+
+private async Task HandleToggleMuteAsync()
+{
+    if (IsVoiceLocked) return;
+    await VoiceService.SetMutedAsync(!VoiceService.IsMuted);
+    await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
+}
+
+    private async Task HandleLeaveVoiceAsync()
+    {
+        await VoiceService.LeaveVoiceAsync();
+        await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
     }
 }

@@ -11,6 +11,7 @@ public class DistractionService : IAsyncDisposable
 
     public DistractionMonitorState State { get; } = new();
     public bool IsMonitoring { get; private set; }
+    public bool SuppressFocusChecks { get; set; }
 
     public event Action? OnStateChanged;
     public event Func<Task>? OnPenaltyTriggered;
@@ -35,6 +36,7 @@ public class DistractionService : IAsyncDisposable
     public async Task StopMonitoringAsync()
     {
         IsMonitoring = false;
+        SuppressFocusChecks = false;
         _graceCts?.Cancel();
         State.IsInGracePeriod = false;
         await _js.InvokeVoidAsync("lipadInterop.unregisterVisibilityListener");
@@ -45,7 +47,7 @@ public class DistractionService : IAsyncDisposable
     [JSInvokable]
     public void OnBrowserVisibilityChanged(bool isVisible)
     {
-        if (!IsMonitoring || State.IsTabActive == isVisible) return;
+        if (!IsMonitoring || SuppressFocusChecks || State.IsTabActive == isVisible) return;
 
         State.IsTabActive = isVisible;
 

@@ -12,9 +12,11 @@ public class FlightRealtimeService : IAsyncDisposable
     private readonly Supabase.Client _supabase;
     private RealtimeChannel? _channel;
     private RealtimeChannel? _whiteboardChannel;
+    private RealtimeChannel? _voiceChannel;
     private RealtimePresence<PassengerPresenceState>? _presence;
     private RealtimeBroadcast<TurbulenceBroadcast>? _turbulenceBroadcast;
     private RealtimeBroadcast<WhiteboardBroadcast>? _whiteboardBroadcast;
+    private RealtimeBroadcast<VoiceSignalBroadcast>? _voiceBroadcast;
 
     public event Action<Flight>? OnFlightUpdated;
     public event Action<FlightPassenger>? OnPassengerChanged;
@@ -22,6 +24,7 @@ public class FlightRealtimeService : IAsyncDisposable
     public event Action<List<PassengerPresenceState>>? OnPresenceSynced;
     public event Action<TurbulenceAlertPacket>? OnTurbulenceReceived;
     public event Action<WhiteboardStrokePacket>? OnWhiteboardStrokeReceived;
+    public event Action<VoiceSignalPacket>? OnVoiceSignalReceived;
 
     public FlightRealtimeService(Supabase.Client supabase)
     {
@@ -32,7 +35,6 @@ public class FlightRealtimeService : IAsyncDisposable
     {
         LeaveRoom();
 
-        // Ensure underlying WebSocket is connected
         await _supabase.Realtime.ConnectAsync();
 
         // --- CHANNEL 1: Flight DB changes, Presence & Turbulence ---
@@ -94,7 +96,7 @@ public class FlightRealtimeService : IAsyncDisposable
         await _channel.Subscribe();
         await _presence.Track(myInitialPresence);
 
-        // --- CHANNEL 2: Dedicated Collaborative Whiteboard Broadcast ---
+        // --- CHANNEL 2: Collaborative Whiteboard Broadcast ---
         _whiteboardChannel = _supabase.Realtime.Channel($"whiteboard-{flightId}");
 
         _whiteboardBroadcast = _whiteboardChannel.Register<WhiteboardBroadcast>(broadcastSelf: false);
@@ -105,6 +107,18 @@ public class FlightRealtimeService : IAsyncDisposable
         });
 
         await _whiteboardChannel.Subscribe();
+
+        // --- CHANNEL 3: WebRTC Audio Signaling Broadcast ---
+        _voiceChannel = _supabase.Realtime.Channel($"voice-{flightId}");
+
+        _voiceBroadcast = _voiceChannel.Register<VoiceSignalBroadcast>(broadcastSelf: false);
+        _voiceBroadcast.AddBroadcastEventHandler((_, _) =>
+        {
+            var signal = _voiceBroadcast.Current()?.Payload;
+            if (signal != null) OnVoiceSignalReceived?.Invoke(signal);
+        });
+
+        await _voiceChannel.Subscribe();
     }
 
     public async Task EnsureSocketConnectedAsync(PassengerPresenceState currentPresence)
@@ -139,6 +153,12 @@ public class FlightRealtimeService : IAsyncDisposable
             await _whiteboardBroadcast.Send("stroke", new WhiteboardBroadcast { Payload = stroke });
     }
 
+    public async Task BroadcastVoiceSignalAsync(VoiceSignalPacket signal)
+    {
+        if (_voiceBroadcast != null)
+            await _voiceBroadcast.Send("voice", new VoiceSignalBroadcast { Payload = signal });
+    }
+
     public void LeaveRoom()
     {
         if (_channel != null)
@@ -154,6 +174,13 @@ public class FlightRealtimeService : IAsyncDisposable
             _whiteboardChannel.Unsubscribe();
             _whiteboardChannel = null;
             _whiteboardBroadcast = null;
+        }
+
+        if (_voiceChannel != null)
+        {
+            _voiceChannel.Unsubscribe();
+            _voiceChannel = null;
+            _voiceBroadcast = null;
         }
     }
 
