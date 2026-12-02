@@ -2,24 +2,23 @@
 @inject FlightRealtimeService RealtimeService
 @inject WhiteboardService WhiteboardService
 @implements IDisposable
- 
+
 <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-    <div class="flex flex-wrap items-start justify-between gap-3">
+    @* --- HEADER & COPY FROM CREW --- *@
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-            <span class="inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-sky-800">
-                In-Flight Study Deck
-            </span>
-            <h3 class="mt-2 text-lg font-bold text-slate-900">Shared Study Whiteboard</h3>
+            <h3 class="text-base font-bold text-slate-900">Shared Study Whiteboard</h3>
+            <p class="text-xs text-slate-500">Draw together live or save snapshots to your archive</p>
         </div>
- 
+
         @if (!IsLocked)
         {
             @if (OtherOnlineCrew.Any())
             {
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <select @bind="_selectedPeerId"
-                            class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20">
-                        <option value="">-- Pick teammate --</option>
+                            class="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-sky-500">
+                        <option value="">Copy teammate's board...</option>
                         @foreach (var peer in OtherOnlineCrew)
                         {
                             <option value="@peer.UserId">@peer.Username (@peer.SeatNumber)</option>
@@ -28,123 +27,159 @@
                     <button type="button"
                             @onclick="RequestPeerSyncAsync"
                             disabled="@string.IsNullOrEmpty(_selectedPeerId)"
-                            class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60">
+                            class="cursor-pointer rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40">
                         📋 Copy Board
                     </button>
                 </div>
             }
             else
             {
-                <span class="text-xs text-slate-500">No other crew online to copy from.</span>
+                <span class="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-medium text-slate-500">
+                    Solo in cabin
+                </span>
             }
         }
     </div>
- 
+
     @if (IsLocked)
     {
-        <div class="my-4 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700">
-            🔒 <strong class="text-slate-900">Whiteboard Locked:</strong> Unlocks once the Captain closes the gate and the flight departs.
+        <div class="mb-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-xs font-medium text-slate-700">
+            <span>🔒</span>
+            <span><strong>Whiteboard Locked:</strong> Unlocks once the Captain closes the gate and the flight departs.</span>
         </div>
     }
     else
     {
         @if (!string.IsNullOrEmpty(_syncStatus))
         {
-            <p class="mt-3 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-medium text-sky-800">@_syncStatus</p>
+            <div class="mb-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700">
+                @_syncStatus
+            </div>
         }
- 
-        <div class="my-4 flex flex-wrap items-center gap-2">
-            <button type="button" @onclick='() => SetToolAsync("Draw", "#1E293B")'
-                    class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                <span class="h-3 w-3 rounded-full bg-slate-800"></span> Pen
-            </button>
-            <button type="button" @onclick='() => SetToolAsync("Draw", "#2563EB")'
-                    class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                <span class="h-3 w-3 rounded-full bg-blue-600"></span> Blue
-            </button>
-            <button type="button" @onclick='() => SetToolAsync("Draw", "#DC2626")'
-                    class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                <span class="h-3 w-3 rounded-full bg-red-600"></span> Red
-            </button>
-            <button type="button" @onclick='() => SetToolAsync("Draw", "#16A34A")'
-                    class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                <span class="h-3 w-3 rounded-full bg-green-600"></span> Green
-            </button>
-            <button type="button" @onclick='() => SetToolAsync("Erase", "#FFFFFF")'
-                    class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                🧽 Eraser
-            </button>
- 
-            <label class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
-                Size
-                <input type="range" min="2" max="12" value="@_brushWidth" @onchange="OnBrushWidthChangedAsync"
-                       class="h-1.5 w-24 cursor-pointer accent-sky-600" />
-            </label>
- 
-            <button type="button" @onclick="ClearBoardAsync"
-                    class="ml-auto cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
-                Clear All
-            </button>
+
+        @* --- DRAWING TOOLBAR --- *@
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button"
+                        @onclick='() => SetToolAsync("Draw", "#1E293B")'
+                        class="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition @(_mode == "Draw" && _color == "#1E293B" ? "bg-white text-slate-900 shadow-xs ring-2 ring-slate-900/20" : "text-slate-600 hover:bg-white/70")">
+                    <span class="h-3 w-3 rounded-full bg-slate-800"></span>
+                    Black
+                </button>
+                <button type="button"
+                        @onclick='() => SetToolAsync("Draw", "#2563EB")'
+                        class="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition @(_mode == "Draw" && _color == "#2563EB" ? "bg-white text-blue-700 shadow-xs ring-2 ring-blue-500/30" : "text-slate-600 hover:bg-white/70")">
+                    <span class="h-3 w-3 rounded-full bg-blue-600"></span>
+                    Blue
+                </button>
+                <button type="button"
+                        @onclick='() => SetToolAsync("Draw", "#DC2626")'
+                        class="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition @(_mode == "Draw" && _color == "#DC2626" ? "bg-white text-red-700 shadow-xs ring-2 ring-red-500/30" : "text-slate-600 hover:bg-white/70")">
+                    <span class="h-3 w-3 rounded-full bg-red-600"></span>
+                    Red
+                </button>
+                <button type="button"
+                        @onclick='() => SetToolAsync("Draw", "#16A34A")'
+                        class="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition @(_mode == "Draw" && _color == "#16A34A" ? "bg-white text-emerald-700 shadow-xs ring-2 ring-emerald-500/30" : "text-slate-600 hover:bg-white/70")">
+                    <span class="h-3 w-3 rounded-full bg-emerald-600"></span>
+                    Green
+                </button>
+                <button type="button"
+                        @onclick='() => SetToolAsync("Erase", "#FFFFFF")'
+                        class="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition @(_mode == "Erase" ? "bg-white text-slate-900 shadow-xs ring-2 ring-sky-500/40" : "text-slate-600 hover:bg-white/70")">
+                    🧹 Eraser
+                </button>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                    <span>Size</span>
+                    <input type="range" min="2" max="12" value="@_brushWidth"
+                           @onchange="OnBrushWidthChangedAsync"
+                           class="w-20 accent-sky-600" />
+                </label>
+
+                <button type="button"
+                        @onclick="ClearBoardAsync"
+                        class="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
+                    Clear
+                </button>
+            </div>
         </div>
     }
- 
-    <canvas id="lipad-whiteboard"
-            width="800"
-            height="420"
-            class="w-full max-w-[800px] touch-none rounded-xl border-2 border-slate-300 bg-white @(IsLocked ? "pointer-events-none cursor-not-allowed opacity-50" : "cursor-crosshair")">
-    </canvas>
- 
+
+    @* --- HTML5 CANVAS (always in DOM for safe JS init) --- *@
+    <div class="overflow-hidden rounded-xl border-2 border-slate-200 bg-white">
+        <canvas id="lipad-whiteboard"
+                width="800"
+                height="420"
+                style="touch-action: none;"
+                class="block w-full bg-white @(IsLocked ? "pointer-events-none cursor-not-allowed opacity-50" : "cursor-crosshair")">
+        </canvas>
+    </div>
+
+    @* --- SAVE SNAPSHOT FORM --- *@
     @if (!IsLocked)
     {
-        <div class="mt-4">
-            <EditForm Model="_saveModel" OnValidSubmit="SaveSnapshotAsync">
+        <div class="mt-4 border-t border-slate-100 pt-4">
+            <EditForm Model="_saveModel" OnValidSubmit="SaveSnapshotAsync" class="flex flex-col gap-2 sm:flex-row sm:items-start">
                 <DataAnnotationsValidator />
-                <div class="flex flex-col gap-2 sm:flex-row">
+                <div class="flex-1">
                     <InputText @bind-Value="_saveModel.Title"
-                               placeholder="Whiteboard title (e.g. Week 4 Formulas)"
-                               class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
-                    <button type="submit" disabled="@_isSaving"
-                            class="cursor-pointer whitespace-nowrap rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60">
-                        @(_isSaving ? "Saving..." : "💾 Save Snapshot")
-                    </button>
+                               placeholder="Snapshot title (e.g. Week 4 Formulas)"
+                               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                    <ValidationMessage For="@(() => _saveModel.Title)" />
                 </div>
-                <ValidationMessage For="@(() => _saveModel.Title)" />
+                <button type="submit"
+                        disabled="@_isSaving"
+                        class="cursor-pointer rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-60">
+                    @(_isSaving ? "Saving..." : "💾 Save Snapshot")
+                </button>
             </EditForm>
- 
+
             @if (!string.IsNullOrEmpty(_saveStatus))
             {
-                <p class="mt-2 text-xs font-medium text-slate-600">@_saveStatus</p>
+                <p class="mt-1.5 text-xs font-medium text-emerald-700">@_saveStatus</p>
             }
         </div>
     }
- 
-    <div class="mt-5 border-t border-slate-200 pt-4">
-        <div class="flex items-center justify-between gap-2">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Saved Snapshots
-                <span class="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium normal-case tracking-normal text-emerald-700">@_snapshots.Count</span>
-            </p>
-            <button type="button" @onclick="RefreshSnapshotsAsync"
-                    class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+
+    @* --- SAVED SNAPSHOTS LIST --- *@
+    <div class="mt-4 border-t border-slate-100 pt-3">
+        <div class="mb-2 flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Flight Snapshots (@_snapshots.Count)
+            </h4>
+            <button type="button"
+                    @onclick="RefreshSnapshotsAsync"
+                    class="cursor-pointer text-xs font-semibold text-sky-600 hover:text-sky-700 hover:underline">
                 ↻ Refresh
             </button>
         </div>
- 
-        @if (_snapshots.Count > 0)
+
+        @if (_snapshots.Count == 0)
         {
-            <ul class="mt-3 space-y-2">
+            <p class="text-xs text-slate-400">No snapshots saved for this flight yet.</p>
+        }
+        else
+        {
+            <ul class="space-y-1.5">
                 @foreach (var snap in _snapshots)
                 {
-                    <li class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                    <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
                         <div class="min-w-0">
-                            <a href="@snap.ImageUrl" target="_blank" class="truncate text-sm font-semibold text-sky-700 hover:underline">@snap.Title</a>
-                            <span class="ml-1.5 text-[11px] text-slate-500">@snap.CreatedAt.ToLocalTime().ToString("h:mm tt")</span>
+                            <a href="@snap.ImageUrl" target="_blank" class="font-semibold text-sky-700 hover:underline">
+                                @snap.Title
+                            </a>
+                            <span class="ml-2 text-[11px] text-slate-400">
+                                @snap.CreatedAt.ToLocalTime().ToString("h:mm tt")
+                            </span>
                         </div>
                         @if (!IsLocked)
                         {
                             <button type="button"
                                     @onclick="() => LoadSnapshotAsync(snap)"
-                                    class="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                                    class="cursor-pointer rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100">
                                 Load onto Board
                             </button>
                         }
@@ -154,16 +189,16 @@
         }
     </div>
 </section>
- 
+
 @code {
     [Parameter, EditorRequired] public Guid FlightId { get; set; }
     [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
     [Parameter] public List<PassengerPresenceState> OnlineCrew { get; set; } = new();
     [Parameter] public bool IsLocked { get; set; }
- 
+
     private IEnumerable<PassengerPresenceState> OtherOnlineCrew =>
         OnlineCrew.Where(p => p.UserId != CurrentUserId).GroupBy(p => p.UserId).Select(g => g.First());
- 
+
     private DotNetObjectReference<SharedWhiteboard>? _dotNetRef;
     private readonly SaveWhiteboardModel _saveModel = new();
     private List<WhiteboardSnapshot> _snapshots = new();
@@ -174,13 +209,13 @@
     private bool _isSaving;
     private string? _saveStatus;
     private string? _syncStatus;
- 
+
     protected override async Task OnInitializedAsync()
     {
         RealtimeService.OnWhiteboardStrokeReceived += HandleRemoteStroke;
         await RefreshSnapshotsAsync();
     }
- 
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -189,12 +224,12 @@
             await JS.InvokeVoidAsync("lipadInterop.initWhiteboard", "lipad-whiteboard", _dotNetRef);
         }
     }
- 
+
     [JSInvokable]
     public async Task OnLocalStrokeCaptured(string action, string color, double width, List<StrokePoint> points)
     {
         if (IsLocked) return;
- 
+
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
             SenderUserId = CurrentUserId,
@@ -204,11 +239,11 @@
             Points = points
         });
     }
- 
+
     private async Task RequestPeerSyncAsync()
     {
         if (IsLocked || !Guid.TryParse(_selectedPeerId, out var targetId)) return;
- 
+
         _syncStatus = "Requesting whiteboard from teammate...";
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
@@ -217,11 +252,11 @@
             Action = "SyncRequest"
         });
     }
- 
+
     private async Task LoadSnapshotAsync(WhiteboardSnapshot snap)
     {
         if (IsLocked) return;
- 
+
         await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", snap.ImageUrl);
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
@@ -231,16 +266,16 @@
         });
         _syncStatus = $"Loaded \"{snap.Title}\" onto board.";
     }
- 
+
     private async Task RefreshSnapshotsAsync()
     {
         _snapshots = await WhiteboardService.GetFlightSnapshotsAsync(FlightId);
     }
- 
+
     private async void HandleRemoteStroke(WhiteboardStrokePacket packet)
     {
         if (packet.SenderUserId == CurrentUserId) return;
- 
+
         await InvokeAsync(async () =>
         {
             try
@@ -248,7 +283,7 @@
                 if (packet.Action == "SyncRequest")
                 {
                     if (packet.TargetUserId != CurrentUserId) return;
- 
+
                     var dataUrl = await JS.InvokeAsync<string>("lipadInterop.exportWhiteboardForSync");
                     await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
                     {
@@ -259,24 +294,24 @@
                     });
                     return;
                 }
- 
+
                 if (packet.Action == "SyncResponse")
                 {
                     if (packet.TargetUserId != CurrentUserId || string.IsNullOrEmpty(packet.ImageDataUrl)) return;
- 
+
                     await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", packet.ImageDataUrl);
                     _syncStatus = "Whiteboard copied successfully!";
                     StateHasChanged();
                     return;
                 }
- 
+
                 if (packet.Action == "LoadImage")
                 {
                     if (!string.IsNullOrEmpty(packet.ImageDataUrl))
                         await JS.InvokeVoidAsync("lipadInterop.drawImageUrl", packet.ImageDataUrl);
                     return;
                 }
- 
+
                 await JS.InvokeVoidAsync(
                     "lipadInterop.applyRemoteStroke",
                     packet.Action,
@@ -290,14 +325,14 @@
             }
         });
     }
- 
+
     private async Task SetToolAsync(string mode, string color)
     {
         _mode = mode;
         _color = color;
         await JS.InvokeVoidAsync("lipadInterop.setWhiteboardTool", _mode, _color, _brushWidth);
     }
- 
+
     private async Task OnBrushWidthChangedAsync(ChangeEventArgs e)
     {
         if (double.TryParse(e.Value?.ToString(), out var w))
@@ -306,11 +341,11 @@
             await JS.InvokeVoidAsync("lipadInterop.setWhiteboardTool", _mode, _color, _brushWidth);
         }
     }
- 
+
     private async Task ClearBoardAsync()
     {
         if (IsLocked) return;
- 
+
         await JS.InvokeVoidAsync("lipadInterop.clearWhiteboard");
         await RealtimeService.BroadcastStrokeAsync(new WhiteboardStrokePacket
         {
@@ -318,19 +353,19 @@
             Action = "Clear"
         });
     }
- 
+
     private async Task SaveSnapshotAsync()
     {
         if (IsLocked) return;
- 
+
         _isSaving = true;
         _saveStatus = null;
- 
+
         var dataUrl = await JS.InvokeAsync<string>("lipadInterop.exportWhiteboardPng");
         var (snapshot, error) = await WhiteboardService.SaveSnapshotAsync(FlightId, _saveModel.Title, dataUrl);
- 
+
         _isSaving = false;
- 
+
         if (snapshot != null)
         {
             _snapshots.Insert(0, snapshot);
@@ -342,7 +377,7 @@
             _saveStatus = $"Save failed: {error}";
         }
     }
- 
+
     public void Dispose()
     {
         RealtimeService.OnWhiteboardStrokeReceived -= HandleRemoteStroke;

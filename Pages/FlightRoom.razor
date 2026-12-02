@@ -9,347 +9,396 @@
 @inject AmbientAudioService AudioService
 @inject NavigationManager Nav
 @implements IAsyncDisposable
- 
+
 @if (_isLoading)
 {
-    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-        <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm font-medium text-slate-600 shadow-sm">
-            <span class="text-xl">✈️</span> Boarding flight <span class="font-mono font-bold text-slate-900">@FlightCode</span>...
+    <div class="flex min-h-screen items-center justify-center p-6">
+        <div class="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-center shadow-sm">
+            <div class="text-2xl">🛫</div>
+            <p class="mt-2 text-sm font-semibold text-slate-700">Boarding flight <span class="font-mono">@FlightCode</span>...</p>
         </div>
     </div>
 }
 else if (!string.IsNullOrEmpty(_loadError) || _flight == null)
 {
-    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-        <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-            ⚠️ @(_loadError ?? "Flight not found.")
+    <div class="flex min-h-screen items-center justify-center p-6">
+        <div class="max-w-md rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+            <div class="text-3xl">🚫</div>
+            <h2 class="mt-2 text-lg font-bold text-slate-900">Unable to Board</h2>
+            <p class="mt-1 text-sm text-rose-600">@(_loadError ?? "Flight not found.")</p>
+            <a href="/" class="mt-5 inline-block rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                ← Return to Terminal
+            </a>
         </div>
-        <a href="/" class="mt-4 inline-block rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-            ← Return to Terminal
-        </a>
     </div>
 }
 else
 {
-    <div class="mx-auto max-w-6xl rounded-2xl px-4 py-6 sm:px-6 lg:px-8 @(_isShaking ? "turbulence-active" : "")">
-        @* --- WARNING, BAIL-OUT & TURBULENCE BANNERS --- *@
-        @if (DistractionService.State.IsInGracePeriod)
-        {
-            <div class="mb-4 rounded-xl border border-amber-300 bg-amber-100 px-4 py-3 text-sm text-amber-900">
-                ⚠️ <strong>Return to your seat!</strong> You left the cabin. +30s group delay in
-                <strong class="font-mono">@DistractionService.State.GraceSecondsRemaining</strong>s...
-            </div>
-        }
- 
-        @if (_confirmBailOut && _flight.Status == FlightStatuses.InFlight)
-        {
-            <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                <span>
-                    ⚠️ <strong>Abandon Flight?</strong> Leaving mid-air will forfeit your Boarding Pass and add
-                    <strong>+30s turbulence</strong> to the crew.
-                </span>
-                <span class="flex gap-2 sm:ml-auto">
-                    <button type="button" @onclick="HandleLeaveGateAsync" disabled="@_isLeaving"
-                            class="cursor-pointer rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60">
-                        @(_isLeaving ? "Leaving..." : "Yes, Bail Out")
-                    </button>
-                    <button type="button" @onclick="() => _confirmBailOut = false"
-                            class="cursor-pointer rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                        Stay Onboard
-                    </button>
-                </span>
-            </div>
-        }
- 
-        @if (_flight.Status == FlightStatuses.Cancelled)
-        {
-            <div class="mb-4 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700">
-                🚫 <strong class="text-slate-900">Flight Cancelled:</strong> The Captain closed this gate before departure.
-                <a href="/" class="ml-1 font-semibold text-sky-700 hover:underline">Return to Terminal</a>
-            </div>
-        }
- 
-        @if (!string.IsNullOrEmpty(_turbulenceBanner))
-        {
-            <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-                🌪️ <strong>@_turbulenceBanner</strong>
-            </div>
-        }
- 
-        @* --- FLIGHT HEADER & ROUTE PROGRESS --- *@
-        <header class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div class="flex items-start gap-3.5">
-                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-xl text-white shadow-sm">
-                        ✈️
-                    </div>
+    <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+        <div class="space-y-4 rounded-2xl transition-colors @(_isShaking ? "turbulence-active p-3" : "")">
+
+            @* --- ALERT BANNERS --- *@
+            @if (DistractionService.State.IsInGracePeriod)
+            {
+                <div class="flex items-center justify-between rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
                     <div>
-                        <h1 class="text-xl font-bold tracking-tight text-slate-900">
-                            <span class="font-mono">@_flight.FlightCode</span> — @_flight.Topic
-                        </h1>
-                        <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                            <span class="rounded-full bg-sky-50 px-2 py-0.5 font-mono font-semibold text-sky-700">
-                                @_flight.OriginCode → @_flight.DestinationCode
-                            </span>
-                            <span>@_flight.DestinationCity</span>
-                            <span>•</span>
-                            <span>@_flight.DistanceKm km</span>
-                            <span>•</span>
-                            <span class="rounded-full bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-slate-200">@_flight.FlightClass</span>
-                            <span class="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                                @_flight.Status
-                            </span>
-                        </div>
+                        ⚠️ <strong>Return to your seat!</strong> Leaving the cabin adds a +30s group delay in
+                        <span class="rounded bg-amber-200 px-1.5 py-0.5 font-mono font-bold">@DistractionService.State.GraceSecondsRemaining s</span>
                     </div>
                 </div>
- 
-                <nav class="flex flex-wrap items-center gap-2">
-                    <button type="button" @onclick="HandleManualSyncAsync" disabled="@_isSyncing" title="Sync latest room state without refreshing"
-                            class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60">
-                        @(_isSyncing ? "Syncing..." : "↻ Sync")
-                    </button>
- 
-                    @if (_flight.Status == FlightStatuses.Boarding)
-                    {
-                        <button type="button" @onclick="HandleLeaveGateAsync" disabled="@_isLeaving"
-                                class="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60">
-                            Leave Gate
+            }
+
+            @if (_confirmBailOut && _flight.Status == FlightStatuses.InFlight)
+            {
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-rose-500 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm">
+                    <div>
+                        ⚠️ <strong>Abandon Flight?</strong> Leaving mid-air forfeits your Boarding Pass and adds
+                        <strong>+30s turbulence</strong> to the crew.
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button"
+                                @onclick="HandleLeaveGateAsync"
+                                disabled="@_isLeaving"
+                                class="cursor-pointer rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60">
+                            @(_isLeaving ? "Leaving..." : "Yes, Bail Out")
                         </button>
-                    }
-                    else if (_flight.Status == FlightStatuses.InFlight)
-                    {
-                        <button type="button" @onclick="() => _confirmBailOut = true"
-                                class="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
-                            Abandon Flight
+                        <button type="button"
+                                @onclick="() => _confirmBailOut = false"
+                                class="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                            Stay Onboard
                         </button>
-                    }
-                    else
-                    {
-                        <a href="/" class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                            Return to Terminal
-                        </a>
-                    }
-                </nav>
-            </div>
- 
-            @* Flight Path Bar *@
-            <div class="mt-5">
-                <div class="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
-                    <span class="font-mono">🛫 @_flight.OriginCode</span>
-                    <span class="text-center">
+                    </div>
+                </div>
+            }
+
+            @if (_flight.Status == FlightStatuses.Cancelled)
+            {
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700">
+                    <span>🚫 <strong>Flight Cancelled:</strong> The Captain closed this gate before departure.</span>
+                    <a href="/" class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                        Return to Terminal
+                    </a>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(_turbulenceBanner))
+            {
+                <div class="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-2xs">
+                    🌪️ @_turbulenceBanner
+                </div>
+            }
+
+            @* --- COCKPIT HEADER & FLIGHT PATH HUD --- *@
+            <header class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-sky-300">
+                                @_flight.FlightCode
+                            </span>
+                            <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider @GetStatusBadgeClass(_flight.Status)">
+                                @_flight.Status
+                            </span>
+                            <span class="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                                @_flight.FlightClass
+                            </span>
+                        </div>
+                        <h1 class="mt-2 text-xl font-bold tracking-tight text-slate-900">@_flight.Topic</h1>
+                        <p class="mt-0.5 text-xs text-slate-500">
+                            <strong class="font-mono text-slate-700">@_flight.OriginCode → @_flight.DestinationCode</strong>
+                            (@_flight.DestinationCity) • @_flight.DistanceKm km
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button"
+                                @onclick="HandleManualSyncAsync"
+                                disabled="@_isSyncing"
+                                title="Sync latest room state without refreshing"
+                                class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">
+                            @(_isSyncing ? "Syncing..." : "↻ Sync")
+                        </button>
+
                         @if (_flight.Status == FlightStatuses.Boarding)
                         {
-                            <strong class="text-slate-900">Waiting at Gate (@_flight.PlannedDurationMinutes min flight)</strong>
+                            <button type="button"
+                                    @onclick="HandleLeaveGateAsync"
+                                    disabled="@_isLeaving"
+                                    class="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                                Leave Gate
+                            </button>
                         }
                         else if (_flight.Status == FlightStatuses.InFlight)
                         {
-                            <strong class="font-mono text-sky-800">@FormatRemaining(_timer.TimeRemaining) remaining</strong>
-                            @if (_flight.TotalDelaySeconds > 0)
-                            {
-                                <span class="ml-1 font-medium text-rose-600">(+@(_flight.TotalDelaySeconds)s turbulence delay)</span>
-                            }
-                        }
-                        else if (_flight.Status == FlightStatuses.Cancelled)
-                        {
-                            <strong class="text-slate-900">Cancelled</strong>
+                            <button type="button"
+                                    @onclick="() => _confirmBailOut = true"
+                                    class="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                                Abandon Flight
+                            </button>
                         }
                         else
                         {
-                            <strong class="text-emerald-700">Landed!</strong>
-                        }
-                    </span>
-                    <span class="font-mono">🛬 @_flight.DestinationCode</span>
-                </div>
- 
-                <div class="relative mt-2 h-5 w-full rounded-full bg-slate-200">
-                    <div class="h-full rounded-full bg-sky-600 transition-[width] duration-500 ease-linear"
-                         style="width: @(_timer.ProgressPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%;">
-                    </div>
-                    <span class="absolute top-0 leading-5"
-                          style="left: calc(@(_timer.ProgressPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))% - 12px);">
-                        ✈️
-                    </span>
-                </div>
-            </div>
- 
-            @* Host Takeoff Control *@
-            @if (_flight.Status == FlightStatuses.Boarding && _flight.HostUserId == _myUserId)
-            {
-                <div class="mt-5">
-                    <button @onclick="HandleTakeoffAsync"
-                            class="w-full cursor-pointer rounded-xl bg-sky-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 sm:w-auto">
-                        🛫 Depart Now (Start Focus Flight)
-                    </button>
-                </div>
-            }
-        </header>
- 
-        @* --- BOARDING PASS REWARD ON LANDING --- *@
-        @if (_flight.Status == FlightStatuses.Landed && _earnedPass != null)
-        {
-            <section class="mb-6 rounded-2xl border-2 border-dashed border-emerald-400 bg-emerald-50 p-5">
-                <span class="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-                    Boarding Pass Issued
-                </span>
-                <h2 class="mt-2 text-lg font-bold text-slate-900">🎫 Flight Completed!</h2>
-                <div class="mt-2 space-y-1 text-sm text-slate-700">
-                    <p>
-                        <strong class="text-slate-900">Pass #:</strong> <span class="font-mono">@_earnedPass.PassNumber</span> •
-                        <strong class="text-slate-900">Route:</strong> <span class="font-mono font-semibold text-sky-700">@_earnedPass.OriginCode → @_earnedPass.DestinationCode</span>
-                    </p>
-                    <p>
-                        <strong class="text-slate-900">Focused:</strong> @_earnedPass.PlannedDurationMinutes min •
-                        <strong class="text-slate-900">Group Delay:</strong> +@_earnedPass.GroupDelaySeconds sec •
-                        <strong class="text-slate-900">Grade:</strong> @_earnedPass.LandingGrade
-                    </p>
-                </div>
-                <a href="/passes" class="mt-3 inline-block rounded-lg border border-emerald-200 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100">
-                    View All Boarding Passes
-                </a>
-            </section>
-        }
- 
-        @* --- MAIN COCKPIT GRID --- *@
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
- 
-            @* LEFT: SHARED WHITEBOARD *@
-            <div class="lg:col-span-2">
-                <SharedWhiteboard FlightId="@_flight.Id"
-                                  CurrentUserId="@_myUserId"
-                                  OnlineCrew="@_presenceList"
-                                  IsLocked="@(_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.Cancelled)" />
-            </div>
- 
-            @* RIGHT: MANIFEST, AMBIENT AUDIO, CHAT *@
-            <div class="flex flex-col gap-6 lg:col-span-1">
- 
-                @* Passenger Manifest *@
-                <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <span class="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                        Manifest
-                    </span>
-                    <h3 class="mt-2 text-lg font-bold text-slate-900">
-                        Passengers
-                        <span class="ml-1 text-sm font-medium text-slate-500">@_passengers.Count / @_flight.MaxPassengers</span>
-                    </h3>
-                    <ul class="mt-3 space-y-2">
-                        @foreach (var p in _passengers)
-                        {
-                            var live = _presenceList.FirstOrDefault(pr => pr.UserId == p.UserId);
-                            <li class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-600">
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <span class="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-700 shadow-2xs">@p.SeatNumber</span>
-                                    <strong class="text-sm text-slate-900">@(p.PassengerProfile?.Username ?? live?.Username ?? "Passenger")</strong>
-                                    @if (p.UserId == _flight.HostUserId)
-                                    {
-                                        <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">Captain</span>
-                                    }
-                                </div>
-                                <div class="mt-1 flex flex-wrap items-center gap-2">
-                                    <span class="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
-                                        @(p.Status == PassengerStatuses.BailedOut ? "Bailed Out 🪂" : (live != null ? live.LiveStatus : "Offline"))
-                                    </span>
-                                    @if (p.DistractionCount > 0)
-                                    {
-                                        <span class="font-medium text-rose-600">@p.DistractionCount distractions</span>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                </section>
- 
-                @* Ambient Music Mixer *@
-                <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <span class="inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-sky-800">
-                        In-Flight Entertainment
-                    </span>
-                    <h3 class="mt-2 text-lg font-bold text-slate-900">Ambient Cabin Audio</h3>
-                    <div class="mt-3 space-y-2">
-                        @foreach (var track in AudioService.Tracks)
-                        {
-                            <div class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
-                                <button type="button" @onclick="() => AudioService.ToggleTrackAsync(track)"
-                                        class="cursor-pointer whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
-                                    @(track.IsPlaying ? "⏸️" : "▶️") @track.Title
-                                </button>
-                                <input type="range" min="0" max="1" step="0.05"
-                                       value="@track.Volume"
-                                       @oninput="e => OnVolumeChangedAsync(track, e)"
-                                       class="h-1.5 min-w-0 flex-1 cursor-pointer accent-sky-600" />
-                            </div>
+                            <a href="/" class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
+                                Return to Terminal
+                            </a>
                         }
                     </div>
-                </section>
- 
-                @* In-Cabin Chat *@
-                <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <span class="inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-sky-800">
-                        Crew Channel
-                    </span>
-                    <h3 class="mt-2 text-lg font-bold text-slate-900">Cabin Comms</h3>
- 
-                    <div class="mt-3 mb-3 h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
-                        @foreach (var msg in _messages)
-                        {
-                            if (msg.MessageType == MessageTypes.SystemAlert)
+                </div>
+
+                @* Flight Path Progress Track *@
+                <div class="mt-5 rounded-xl bg-slate-50 p-4">
+                    <div class="mb-2 flex items-center justify-between text-xs">
+                        <span class="font-mono font-bold text-slate-700">🛫 @_flight.OriginCode</span>
+
+                        <div class="text-center">
+                            @if (_flight.Status == FlightStatuses.Boarding)
                             {
-                                <div class="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-medium text-amber-900">
-                                    📢 @msg.Content
-                                </div>
+                                <span class="font-semibold text-amber-700">
+                                    Waiting at Gate • @_flight.PlannedDurationMinutes min scheduled
+                                </span>
+                            }
+                            else if (_flight.Status == FlightStatuses.InFlight)
+                            {
+                                <span class="font-mono text-base font-extrabold text-slate-900">
+                                    @FormatRemaining(_timer.TimeRemaining)
+                                </span>
+                                <span class="ml-1 text-slate-500">remaining</span>
+                                @if (_flight.TotalDelaySeconds > 0)
+                                {
+                                    <span class="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                                        +@(_flight.TotalDelaySeconds)s delay
+                                    </span>
+                                }
+                            }
+                            else if (_flight.Status == FlightStatuses.Cancelled)
+                            {
+                                <span class="font-semibold text-slate-500">Flight Cancelled</span>
                             }
                             else
                             {
-                                <div class="text-slate-700">
-                                    <strong class="text-slate-900">@ResolveUsername(msg):</strong> @msg.Content
+                                <span class="font-bold text-emerald-700">✓ Touchdown Complete!</span>
+                            }
+                        </div>
+
+                        <span class="font-mono font-bold text-slate-700">🛬 @_flight.DestinationCode</span>
+                    </div>
+
+                    <div class="relative h-3 w-full rounded-full bg-slate-200">
+                        <div class="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-all duration-500"
+                             style="width: @(_timer.ProgressPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%;">
+                        </div>
+                        <span class="absolute -top-2.5 text-lg transition-all duration-500 select-none"
+                              style="left: calc(@(_timer.ProgressPercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))% - 12px);">
+                            ✈️
+                        </span>
+                    </div>
+                </div>
+
+                @* Captain Takeoff Button *@
+                @if (_flight.Status == FlightStatuses.Boarding && _flight.HostUserId == _myUserId)
+                {
+                    <div class="mt-4 flex items-center justify-between rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+                        <span class="text-xs font-medium text-sky-900">
+                            You are the Captain. Ready to close cabin doors and start the focus timer?
+                        </span>
+                        <button @onclick="HandleTakeoffAsync"
+                                class="cursor-pointer rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700">
+                            🛫 Depart Now
+                        </button>
+                    </div>
+                }
+            </header>
+
+            @* --- BOARDING PASS EARNED CARD --- *@
+            @if (_flight.Status == FlightStatuses.Landed && _earnedPass != null)
+            {
+                var isSmooth = _earnedPass.LandingGrade == LandingGrades.Smooth;
+                <section class="rounded-2xl border-2 border-dashed border-emerald-400 bg-emerald-50/80 p-5 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                🎫 Flight Completed — Boarding Pass Issued
+                            </div>
+                            <h2 class="mt-1 text-lg font-bold text-slate-900">
+                                @_earnedPass.PassNumber • @_earnedPass.OriginCode → @_earnedPass.DestinationCode
+                            </h2>
+                            <p class="mt-1 text-xs text-slate-700">
+                                Focused <strong>@_earnedPass.PlannedDurationMinutes min</strong> •
+                                Group Delay: <strong>+@_earnedPass.GroupDelaySeconds sec</strong> •
+                                Result:
+                                <span class="font-bold @(isSmooth ? "text-emerald-700" : "text-amber-700")">
+                                    @_earnedPass.LandingGrade
+                                </span>
+                            </p>
+                        </div>
+                        <div class="flex gap-2">
+                            <a href="/passes" class="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+                                View Boarding Passes
+                            </a>
+                            <a href="/snapshots" class="rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">
+                                View Saved Boards
+                            </a>
+                        </div>
+                    </div>
+                </section>
+            }
+
+            @* --- MAIN COCKPIT GRID --- *@
+            <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+
+                @* LEFT (2 cols): SHARED WHITEBOARD *@
+                <div class="lg:col-span-2">
+                    <SharedWhiteboard FlightId="@_flight.Id"
+                                      CurrentUserId="@_myUserId"
+                                      OnlineCrew="@_presenceList"
+                                      IsLocked="@(_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.Cancelled)" />
+                </div>
+
+                @* RIGHT (1 col): MANIFEST, AUDIO, CHAT *@
+                <div class="space-y-5">
+
+                    @* Passenger Manifest *@
+                    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div class="mb-3 flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-slate-900">Passenger Manifest</h3>
+                            <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                                @_passengers.Count / @_flight.MaxPassengers
+                            </span>
+                        </div>
+
+                        <ul class="space-y-2">
+                            @foreach (var p in _passengers)
+                            {
+                                var live = _presenceList.FirstOrDefault(pr => pr.UserId == p.UserId);
+                                var isBailed = p.Status == PassengerStatuses.BailedOut;
+                                var statusLabel = isBailed ? "Bailed Out 🪂" : (live != null ? live.LiveStatus : "Offline");
+
+                                <li class="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
+                                    <div class="min-w-0">
+                                        <span class="mr-1.5 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                                            @p.SeatNumber
+                                        </span>
+                                        <span class="font-semibold text-slate-900">
+                                            @(p.PassengerProfile?.Username ?? live?.Username ?? "Passenger")
+                                        </span>
+                                        @if (p.UserId == _flight.HostUserId)
+                                        {
+                                            <span class="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">CPT</span>
+                                        }
+                                        @if (p.DistractionCount > 0)
+                                        {
+                                            <span class="ml-1 text-[10px] font-semibold text-rose-600">(@p.DistractionCount×)</span>
+                                        }
+                                    </div>
+
+                                    <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold @GetPresenceBadgeClass(statusLabel)">
+                                        @statusLabel
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+
+                    @* Ambient Music Mixer *@
+                    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <h3 class="mb-3 text-sm font-bold text-slate-900">🎧 Ambient Cabin Audio</h3>
+                        <div class="space-y-2.5">
+                            @foreach (var track in AudioService.Tracks)
+                            {
+                                <div class="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+                                    <button type="button"
+                                            @onclick="() => AudioService.ToggleTrackAsync(track)"
+                                            class="flex cursor-pointer items-center gap-1.5 text-xs font-semibold @(track.IsPlaying ? "text-sky-700" : "text-slate-700")">
+                                        <span>@(track.IsPlaying ? "⏸️" : "▶️")</span>
+                                        <span>@track.Title</span>
+                                    </button>
+                                    <input type="range" min="0" max="1" step="0.05"
+                                           value="@track.Volume"
+                                           @oninput="e => OnVolumeChangedAsync(track, e)"
+                                           class="w-24 accent-sky-600" />
                                 </div>
                             }
+                        </div>
+                    </section>
+
+                    @* Cabin Comms Chat *@
+                    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div class="mb-3 flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-slate-900">💬 Cabin Comms</h3>
+                            @if (_flight.Status == FlightStatuses.InFlight && _flight.StrictModeEnabled)
+                            {
+                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    🔒 Locked
+                                </span>
+                            }
+                        </div>
+
+                        <div class="mb-3 h-52 space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
+                            @if (_messages.Count == 0)
+                            {
+                                <p class="text-center text-slate-400">No messages yet.</p>
+                            }
+                            @foreach (var msg in _messages)
+                            {
+                                if (msg.MessageType == MessageTypes.SystemAlert)
+                                {
+                                    <div class="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+                                        📢 @msg.Content
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="rounded-lg bg-white px-2.5 py-1.5 shadow-2xs">
+                                        <span class="font-bold text-slate-900">@ResolveUsername(msg):</span>
+                                        <span class="text-slate-700">@msg.Content</span>
+                                    </div>
+                                }
+                            }
+                        </div>
+
+                        @if (_flight.Status == FlightStatuses.InFlight && _flight.StrictModeEnabled)
+                        {
+                            <div class="rounded-lg bg-slate-100 px-3 py-2 text-center text-xs font-medium text-slate-500">
+                                🔒 Chat is restricted during Strict Focus Mode.
+                            </div>
                         }
-                    </div>
- 
-                    @if (_flight.Status == FlightStatuses.InFlight && _flight.StrictModeEnabled)
-                    {
-                        <p class="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
-                            🔒 Chat is restricted during Strict Focus Mode.
-                        </p>
-                    }
-                    else
-                    {
-                        <EditForm Model="_chatModel" OnValidSubmit="SendChatAsync">
-                            <DataAnnotationsValidator />
-                            <div class="flex gap-2">
-                                <InputText @bind-Value="_chatModel.MessageText" placeholder="Say hello to the crew..."
-                                           class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
+                        else
+                        {
+                            <EditForm Model="_chatModel" OnValidSubmit="SendChatAsync" class="flex gap-2">
+                                <DataAnnotationsValidator />
+                                <InputText @bind-Value="_chatModel.MessageText"
+                                           placeholder="Message the crew..."
+                                           class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20" />
                                 <button type="submit"
-                                        class="cursor-pointer rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">
+                                        class="cursor-pointer rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-sky-700">
                                     Send
                                 </button>
-                            </div>
-                        </EditForm>
-                    }
-                </section>
- 
+                            </EditForm>
+                        }
+                    </section>
+
+                </div>
             </div>
         </div>
     </div>
 }
- 
+
 @code {
     [Parameter] public string FlightCode { get; set; } = string.Empty;
- 
+
     private Flight? _flight;
     private Profile? _myProfile;
     private Guid _myUserId;
     private string _mySeat = "1A";
- 
+
     private List<FlightPassenger> _passengers = new();
     private List<PassengerPresenceState> _presenceList = new();
     private List<FlightMessage> _messages = new();
     private BoardingPass? _earnedPass;
- 
+
     private readonly ChatInputModel _chatModel = new();
     private readonly FlightTimerState _timer = new();
- 
+
     private bool _isLoading = true;
     private string? _loadError;
     private bool _isShaking;
@@ -363,10 +412,10 @@ else
     private int _bannerDelaySeconds;
     private bool _isSyncing;
     private int _tickCount;
- 
+
     private PeriodicTimer? _periodicTimer;
     private CancellationTokenSource _timerCts = new();
- 
+
     protected override async Task OnInitializedAsync()
     {
         if (AuthService.CurrentUserId is not Guid uid)
@@ -374,10 +423,10 @@ else
             Nav.NavigateTo("/login");
             return;
         }
- 
+
         _myUserId = uid;
         _myProfile = await AuthService.GetCurrentProfileAsync();
- 
+
         var (flight, joinError) = await FlightService.JoinFlightAsync(FlightCode);
         if (flight == null)
         {
@@ -385,31 +434,28 @@ else
             _isLoading = false;
             return;
         }
- 
+
         _flight = flight;
         _turbulenceShakeEnabled = _flight.TurbulenceShakeEnabled;
         _lastShakenDelaySeconds = _flight.TotalDelaySeconds;
- 
+        _bannerDelaySeconds = _flight.TotalDelaySeconds;
+
         _passengers = await FlightService.GetPassengersAsync(_flight.Id);
         _messages = await FlightService.GetMessagesAsync(_flight.Id);
         _mySeat = _passengers.FirstOrDefault(p => p.UserId == _myUserId)?.SeatNumber ?? "1A";
- 
-        // Hook up Realtime events
+
         RealtimeService.OnFlightUpdated += HandleFlightUpdated;
         RealtimeService.OnPassengerChanged += HandlePassengerChanged;
         RealtimeService.OnMessageInserted += HandleMessageInserted;
         RealtimeService.OnPresenceSynced += HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived += HandleTurbulenceReceived;
- 
+
         await RealtimeService.JoinRoomAsync(_flight.Id, BuildMyPresence());
- 
-        // Close the ~500ms load-vs-subscribe blind spot
         await SyncRoomStateFromServerAsync();
- 
-        // Hook up Distraction Monitor
+
         DistractionService.OnStateChanged += HandleDistractionStateChanged;
         DistractionService.OnPenaltyTriggered += HandlePenaltyTriggeredAsync;
- 
+
         if (_flight.Status == FlightStatuses.InFlight)
         {
             await DistractionService.StartMonitoringAsync();
@@ -419,17 +465,17 @@ else
             _timer.ProgressPercent = 100;
             _earnedPass = await BoardingPassService.IssuePassIfNotExistsAsync(_flight);
         }
- 
+
         _isLoading = false;
         _ = RunFlightTimerLoopAsync();
     }
- 
+
     private PassengerPresenceState BuildMyPresence()
     {
         var liveStatus = !DistractionService.State.IsTabActive
             ? "AwayWarning"
             : (_flight?.Status == FlightStatuses.InFlight ? "Focusing" : "Ready");
- 
+
         return new PassengerPresenceState
         {
             UserId = _myUserId,
@@ -439,12 +485,12 @@ else
             UpdatedAtUtc = DateTime.UtcNow
         };
     }
- 
+
     private async Task SyncRoomStateFromServerAsync()
     {
         if (_flight == null || _isSyncing) return;
         _isSyncing = true;
- 
+
         try
         {
             var latestFlight = await FlightService.GetFlightByCodeAsync(_flight.FlightCode);
@@ -452,17 +498,16 @@ else
             {
                 await ApplyLatestFlightStateAsync(latestFlight);
             }
- 
+
             _passengers = await FlightService.GetPassengersAsync(_flight.Id);
             _messages = await FlightService.GetMessagesAsync(_flight.Id);
- 
-            // Always sync the banner to the most recent turbulence/bail-out alert
+
             if (_flight.TotalDelaySeconds > 0)
             {
                 var latestAlert = _messages.LastOrDefault(m =>
                     m.MessageType == MessageTypes.SystemAlert &&
                     (m.Content.Contains("Turbulence") || m.Content.Contains("bailed out")));
- 
+
                 if (latestAlert != null)
                 {
                     _turbulenceBanner = latestAlert.Content;
@@ -480,13 +525,13 @@ else
             await InvokeAsync(StateHasChanged);
         }
     }
- 
+
     private async Task HandleManualSyncAsync()
     {
         await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence());
         await SyncRoomStateFromServerAsync();
     }
- 
+
     private async Task RunFlightTimerLoopAsync()
     {
         _periodicTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -495,64 +540,63 @@ else
             while (await _periodicTimer.WaitForNextTickAsync(_timerCts.Token))
             {
                 if (_flight == null) continue;
- 
+
                 _tickCount++;
- 
-                // Lightweight 15-second fallback sync while active on tab
+
                 if (_tickCount % 15 == 0 &&
                     DistractionService.State.IsTabActive &&
                     (_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.InFlight))
                 {
                     await SyncRoomStateFromServerAsync();
                 }
- 
+
                 if (_flight.Status != FlightStatuses.InFlight) continue;
                 if (_flight.ActualDepartureAt == null || _flight.ExpectedArrivalAt == null) continue;
- 
+
                 var now = DateTime.UtcNow;
                 var departureUtc = _flight.ActualDepartureAt.Value.ToUniversalTime();
                 var arrivalUtc = _flight.ExpectedArrivalAt.Value.ToUniversalTime();
- 
+
                 var totalSpan = arrivalUtc - departureUtc;
                 var elapsed = now - departureUtc;
                 var remaining = arrivalUtc - now;
- 
+
                 _timer.TimeElapsed = elapsed > TimeSpan.Zero ? elapsed : TimeSpan.Zero;
                 _timer.TimeRemaining = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
                 _timer.TotalGroupDelaySeconds = _flight.TotalDelaySeconds;
                 _timer.ProgressPercent = totalSpan.TotalSeconds > 0
                     ? Math.Clamp((elapsed.TotalSeconds / totalSpan.TotalSeconds) * 100.0, 0.0, 100.0)
                     : 100.0;
- 
+
                 if (remaining <= TimeSpan.Zero && !_hasTriggeredLanding)
                 {
                     _hasTriggeredLanding = true;
                     await CompleteFlightAsync();
                 }
- 
+
                 await InvokeAsync(StateHasChanged);
             }
         }
         catch (OperationCanceledException) { }
     }
- 
+
     private async Task HandleTakeoffAsync()
     {
         if (_flight == null) return;
         await FlightService.StartTakeoffAsync(_flight);
     }
- 
+
     private async Task HandleLeaveGateAsync()
     {
         if (_flight == null || _isLeaving) return;
         _isLeaving = true;
- 
+
         var (bailedOut, newArrival, newDelay) = await FlightService.LeaveOrBailOutAsync(_flight);
- 
+
         if (bailedOut)
         {
             var username = _myProfile?.Username ?? "A passenger";
- 
+
             await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
             {
                 TriggeredByUserId = _myUserId,
@@ -562,15 +606,15 @@ else
                 NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
                 OccurredAtUtc = DateTime.UtcNow
             });
- 
+
             await FlightService.SendSystemMessageAsync(
                 _flight.Id,
                 $"🪂 {username} bailed out mid-flight! (+30s group delay)");
         }
- 
+
         Nav.NavigateTo("/");
     }
- 
+
     private async Task CompleteFlightAsync()
     {
         if (_flight == null) return;
@@ -580,43 +624,43 @@ else
         _timer.ProgressPercent = 100;
         _earnedPass = await BoardingPassService.IssuePassIfNotExistsAsync(_flight);
     }
- 
+
     private async Task HandlePenaltyTriggeredAsync()
     {
-    if (_flight == null || _flight.Status != FlightStatuses.InFlight || _isLeaving) return;
- 
-    var (newArrival, newTotalDelay) = await FlightService.ApplyGroupDelayAsync(_flight);
-    _flight.ExpectedArrivalAt = newArrival;
-    _flight.TotalDelaySeconds = newTotalDelay;
- 
-    var username = _myProfile?.Username ?? "A passenger";
-    _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
-    _bannerDelaySeconds = newTotalDelay;
-    _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
-    _pendingReturnShake = true;
- 
-    try
-    {
-        await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
+        if (_flight == null || _flight.Status != FlightStatuses.InFlight || _isLeaving) return;
+
+        var (newArrival, newTotalDelay) = await FlightService.ApplyGroupDelayAsync(_flight);
+        _flight.ExpectedArrivalAt = newArrival;
+        _flight.TotalDelaySeconds = newTotalDelay;
+
+        var username = _myProfile?.Username ?? "A passenger";
+        _turbulenceBanner = $"Turbulence! {username} left the cabin (+30s group delay).";
+        _bannerDelaySeconds = newTotalDelay;
+        _lastShakenDelaySeconds = Math.Max(_lastShakenDelaySeconds, newTotalDelay);
+        _pendingReturnShake = true;
+
+        try
         {
-            TriggeredByUserId = _myUserId,
-            TriggeredByUsername = username,
-            SecondsAdded = 30,
-            NewTotalDelaySeconds = newTotalDelay,
-            NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
-            OccurredAtUtc = DateTime.UtcNow
-        });
+            await RealtimeService.BroadcastTurbulenceAsync(new TurbulenceAlertPacket
+            {
+                TriggeredByUserId = _myUserId,
+                TriggeredByUsername = username,
+                SecondsAdded = 30,
+                NewTotalDelaySeconds = newTotalDelay,
+                NewExpectedArrivalAtUtc = newArrival ?? DateTime.UtcNow,
+                OccurredAtUtc = DateTime.UtcNow
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Broadcast turbulence warning: {ex.Message}");
+        }
+
+        await FlightService.SendSystemMessageAsync(
+            _flight.Id,
+            $"Turbulence! {username} left the cabin (+30s group delay).");
     }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"Broadcast turbulence warning: {ex.Message}");
-    }
- 
-    await FlightService.SendSystemMessageAsync(
-        _flight.Id,
-        $"Turbulence! {username} left the cabin (+30s group delay).");
-}
- 
+
     private void HandleDistractionStateChanged()
     {
         _ = InvokeAsync(async () =>
@@ -628,8 +672,7 @@ else
                     _pendingReturnShake = false;
                     _ = TriggerShakeAsync();
                 }
- 
-                // Catch up on any events missed while tab was asleep/hidden
+
                 await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence());
                 await SyncRoomStateFromServerAsync();
             }
@@ -640,7 +683,7 @@ else
             }
         });
     }
- 
+
     private void HandleFlightUpdated(Flight updated)
     {
         _ = InvokeAsync(async () =>
@@ -649,27 +692,26 @@ else
             StateHasChanged();
         });
     }
- 
+
     private async Task ApplyLatestFlightStateAsync(Flight updated)
     {
         var previousStatus = _flight?.Status;
         _flight = updated;
- 
+
         if (updated.TotalDelaySeconds > _lastShakenDelaySeconds)
         {
             var added = updated.TotalDelaySeconds - _lastShakenDelaySeconds;
             _lastShakenDelaySeconds = updated.TotalDelaySeconds;
- 
-            // Only show generic text if a named alert for this delay hasn't arrived yet
+
             if (updated.TotalDelaySeconds > _bannerDelaySeconds)
             {
                 _turbulenceBanner = $"Turbulence hit! (+{added}s added to flight)";
                 _bannerDelaySeconds = updated.TotalDelaySeconds;
             }
- 
+
             _ = TriggerShakeAsync();
         }
- 
+
         if (previousStatus == FlightStatuses.Boarding && updated.Status == FlightStatuses.InFlight)
         {
             await DistractionService.StartMonitoringAsync();
@@ -685,7 +727,7 @@ else
             await DistractionService.StopMonitoringAsync();
         }
     }
- 
+
     private void HandlePassengerChanged(FlightPassenger changed)
     {
         _ = InvokeAsync(async () =>
@@ -697,29 +739,38 @@ else
             }
         });
     }
- 
+
     private void HandleMessageInserted(FlightMessage msg)
-{
-    _ = InvokeAsync(() =>
     {
-        if (_messages.All(m => m.Id != msg.Id))
+        _ = InvokeAsync(() =>
         {
-            _messages.Add(msg);
- 
-            if (msg.MessageType == MessageTypes.SystemAlert &&
-                (msg.Content.Contains("Turbulence") || msg.Content.Contains("bailed out")))
+            if (_messages.All(m => m.Id != msg.Id))
             {
-                _turbulenceBanner = msg.Content;
-                if (_flight != null)
-                    _bannerDelaySeconds = _flight.TotalDelaySeconds;
+                _messages.Add(msg);
+
+                if (msg.MessageType == MessageTypes.SystemAlert &&
+                    (msg.Content.Contains("Turbulence") || msg.Content.Contains("bailed out")))
+                {
+                    _turbulenceBanner = msg.Content;
+                    if (_flight != null)
+                        _bannerDelaySeconds = _flight.TotalDelaySeconds;
+                }
+
+                StateHasChanged();
             }
- 
+        });
+    }
+
+    private void HandlePresenceSynced(List<PassengerPresenceState> list)
+    {
+        _ = InvokeAsync(() =>
+        {
+            _presenceList = list;
             StateHasChanged();
-        }
-    });
-}
- 
-private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
+        });
+    }
+
+    private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
     {
         _ = InvokeAsync(() =>
         {
@@ -728,10 +779,10 @@ private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
                 _flight.TotalDelaySeconds = alert.NewTotalDelaySeconds;
                 _flight.ExpectedArrivalAt = alert.NewExpectedArrivalAtUtc;
             }
- 
+
             _turbulenceBanner = $"Turbulence caused by {alert.TriggeredByUsername}! +{alert.SecondsAdded}s added to flight.";
             _bannerDelaySeconds = alert.NewTotalDelaySeconds;
- 
+
             if (alert.NewTotalDelaySeconds > _lastShakenDelaySeconds)
             {
                 _lastShakenDelaySeconds = alert.NewTotalDelaySeconds;
@@ -743,49 +794,40 @@ private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
             }
         });
     }
- 
-    private void HandlePresenceSynced(List<PassengerPresenceState> list)
-    {
-        _ = InvokeAsync(() =>
-        {
-            _presenceList = list;
-            StateHasChanged();
-        });
-    }
- 
+
     private async Task TriggerShakeAsync()
     {
         if (!_turbulenceShakeEnabled) return;
- 
+
         _isShaking = false;
         StateHasChanged();
         await Task.Delay(30);
- 
+
         _isShaking = true;
         StateHasChanged();
         await Task.Delay(2300);
- 
+
         _isShaking = false;
         StateHasChanged();
     }
- 
+
     private async Task SendChatAsync()
     {
         if (_flight == null) return;
         var text = _chatModel.MessageText;
         _chatModel.MessageText = string.Empty;
- 
+
         var (success, error) = await FlightService.SendMessageAsync(_flight.Id, text);
         if (!success && !string.IsNullOrEmpty(error))
             _turbulenceBanner = error;
     }
- 
+
     private async Task OnVolumeChangedAsync(AmbientTrackModel track, ChangeEventArgs e)
     {
         if (double.TryParse(e.Value?.ToString(), out var vol))
             await AudioService.SetVolumeAsync(track, vol);
     }
- 
+
     private string ResolveUsername(FlightMessage msg)
     {
         return msg.SenderProfile?.Username
@@ -793,25 +835,42 @@ private void HandleTurbulenceReceived(TurbulenceAlertPacket alert)
             ?? _presenceList.FirstOrDefault(p => p.UserId == msg.UserId)?.Username
             ?? "Passenger";
     }
- 
+
     private static string FormatRemaining(TimeSpan ts) =>
         ts.TotalHours >= 1 ? ts.ToString(@"hh\:mm\:ss") : ts.ToString(@"mm\:ss");
- 
+
+    private static string GetStatusBadgeClass(string status) => status switch
+    {
+        FlightStatuses.Boarding => "bg-amber-100 text-amber-800",
+        FlightStatuses.InFlight => "bg-emerald-100 text-emerald-800",
+        FlightStatuses.Landed => "bg-sky-100 text-sky-800",
+        _ => "bg-slate-200 text-slate-700"
+    };
+
+    private static string GetPresenceBadgeClass(string statusLabel) => statusLabel switch
+    {
+        "Focusing" => "bg-emerald-100 text-emerald-800",
+        "Ready" => "bg-sky-100 text-sky-800",
+        "AwayWarning" => "bg-amber-100 text-amber-800",
+        var s when s.StartsWith("Bailed") => "bg-rose-100 text-rose-800",
+        _ => "bg-slate-200 text-slate-600"
+    };
+
     public async ValueTask DisposeAsync()
     {
         _timerCts.Cancel();
         _periodicTimer?.Dispose();
         _timerCts.Dispose();
- 
+
         RealtimeService.OnFlightUpdated -= HandleFlightUpdated;
         RealtimeService.OnPassengerChanged -= HandlePassengerChanged;
         RealtimeService.OnMessageInserted -= HandleMessageInserted;
         RealtimeService.OnPresenceSynced -= HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived -= HandleTurbulenceReceived;
- 
+
         DistractionService.OnStateChanged -= HandleDistractionStateChanged;
         DistractionService.OnPenaltyTriggered -= HandlePenaltyTriggeredAsync;
- 
+
         await DistractionService.StopMonitoringAsync();
         await AudioService.StopAllAsync();
         RealtimeService.LeaveRoom();
