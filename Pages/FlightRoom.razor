@@ -312,7 +312,10 @@ else
                         <ul class="space-y-2">
                             @foreach (var p in _passengers)
                             {
-                                var live = _presenceList.FirstOrDefault(pr => pr.UserId == p.UserId);
+                                var live = _presenceList.FirstOrDefault(pr =>
+                                pr.UserId == p.UserId &&
+                                pr.LiveStatus != "Offline" &&
+                                (DateTime.UtcNow - pr.UpdatedAtUtc.ToUniversalTime()).TotalSeconds <= 30);
                                 var isBailed = p.Status == PassengerStatuses.BailedOut;
                                 var statusLabel = isBailed ? "Bailed Out 🪂" : (live != null ? live.LiveStatus : "Offline");
 
@@ -506,6 +509,8 @@ else
         RealtimeService.OnPresenceSynced += HandlePresenceSynced;
         RealtimeService.OnTurbulenceReceived += HandleTurbulenceReceived;
         RealtimeService.OnVoiceSignalReceived += HandleVoiceSignalReceived;
+        RealtimeService.OnPresenceReplyRequested += HandlePresenceReplyRequested;
+
 
         await RealtimeService.JoinRoomAsync(_flight.Id, BuildMyPresence());
         await SyncRoomStateFromServerAsync();
@@ -527,7 +532,7 @@ else
         _ = RunFlightTimerLoopAsync();
     }
 
-    private PassengerPresenceState BuildMyPresence()
+    private PassengerPresenceState BuildMyPresence(bool requestReply = false)
     {
         var liveStatus = !DistractionService.State.IsTabActive
             ? "AwayWarning"
@@ -541,9 +546,11 @@ else
             LiveStatus = liveStatus,
             InVoice = VoiceService.IsInVoice,
             IsMuted = VoiceService.IsMuted,
+            RequestReply = requestReply,
             UpdatedAtUtc = DateTime.UtcNow
         };
     }
+
 
     private async Task SyncRoomStateFromServerAsync()
     {
@@ -585,11 +592,13 @@ else
         }
     }
 
+    // Update HandleManualSyncAsync so clicking ↻ Sync asks everyone to report live status:
     private async Task HandleManualSyncAsync()
     {
-        await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence());
+        await RealtimeService.EnsureSocketConnectedAsync(BuildMyPresence(requestReply: true));
         await SyncRoomStateFromServerAsync();
     }
+
 
     private async Task RunFlightTimerLoopAsync()
     {
@@ -602,6 +611,11 @@ else
 
                 _tickCount++;
 
+                if (_tickCount % 10 == 0 &&
+                    (_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.InFlight))
+                {
+                    await RealtimeService.UpdatePresenceAsync(BuildMyPresence(requestReply: false));
+                }
                 if (_tickCount % 15 == 0 &&
                     DistractionService.State.IsTabActive &&
                     (_flight.Status == FlightStatuses.Boarding || _flight.Status == FlightStatuses.InFlight))
@@ -827,9 +841,15 @@ else
 
     private void HandlePresenceSynced(List<PassengerPresenceState> list)
     {
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
             _presenceList = list;
+
+            if (_flight != null && list.Any(pr => _passengers.All(p => p.UserId != pr.UserId)))
+            {
+                _passengers = await FlightService.GetPassengersAsync(_flight.Id);
+            }
+
             StateHasChanged();
         });
     }
@@ -933,6 +953,11 @@ else
         RealtimeService.OnTurbulenceReceived -= HandleTurbulenceReceived;
         RealtimeService.OnVoiceSignalReceived -= HandleVoiceSignalReceived;
         await VoiceService.LeaveVoiceAsync();
+        RealtimeService.OnPresenceReplyRequested -= HandlePresenceReplyRequested;
+
+        var offline = BuildMyPresence(requestReply: false);
+        offline.LiveStatus = "Offline";
+        try { await RealtimeService.UpdatePresenceAsync(offline); } catch { }
 
         DistractionService.OnStateChanged -= HandleDistractionStateChanged;
         DistractionService.OnPenaltyTriggered -= HandlePenaltyTriggeredAsync;
@@ -968,5 +993,13 @@ private async Task HandleToggleMuteAsync()
     {
         await VoiceService.LeaveVoiceAsync();
         await RealtimeService.UpdatePresenceAsync(BuildMyPresence());
+    }
+    // Add handler so existing crew reply immediately when someone joins or clicks Sync:
+    private void HandlePresenceReplyRequested()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await RealtimeService.UpdatePresenceAsync(BuildMyPresence(requestReply: false));
+        });
     }
 }
