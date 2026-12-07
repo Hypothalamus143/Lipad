@@ -1,0 +1,46 @@
+name: Deploy Blazor WASM to GitHub Pages
+
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish Blazor WASM
+        run: dotnet publish -c Release -o ./publish
+
+      - name: Adjust base href and add 404 fallback
+        run: |
+          cp ./publish/wwwroot/index.html ./publish/wwwroot/404.html
+          # Update or remove these lines depending on whether you use a subpath or root/custom domain
+          sed -i 's|<base href="/" />|<base href="/your-repo-name/" />|' ./publish/wwwroot/index.html
+          sed -i 's|<base href="/" />|<base href="/your-repo-name/" />|' ./publish/wwwroot/404.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./publish/wwwroot
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
