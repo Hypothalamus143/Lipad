@@ -214,7 +214,7 @@
         _isBusy = false;
 
         if (flight != null)
-            Nav.NavigateTo($"/flight/{flight.FlightCode}");
+            Nav.NavigateTo($"flight/{flight.FlightCode}");
         else
             _error = error;
     }
@@ -228,7 +228,7 @@
         _isBusy = false;
 
         if (flight != null)
-            Nav.NavigateTo($"/flight/{flight.FlightCode}");
+            Nav.NavigateTo($"flight/{flight.FlightCode}");
         else
             _error = error;
     }
@@ -236,6 +236,6 @@
     private async Task HandleLogoutAsync()
     {
         await AuthService.LogoutAsync();
-        Nav.NavigateTo("/login");
+        Nav.NavigateTo("login");
     }
 }

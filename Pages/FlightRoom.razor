@@ -476,7 +476,7 @@ else
     {
         if (AuthService.CurrentUserId is not Guid uid)
         {
-            Nav.NavigateTo("/login");
+            Nav.NavigateTo("login");
             return;
         }
 
@@ -671,7 +671,7 @@ else
                 $"🪂 {username} bailed out mid-flight! (+30s group delay)");
         }
 
-        Nav.NavigateTo("/");
+        Nav.NavigateTo("");
     }
 
     private async Task CompleteFlightAsync()
